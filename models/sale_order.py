@@ -80,17 +80,66 @@ class SaleOrder(models.Model):
     # ============================================================
     # Hide removed lines in invoices / reports / PDFs
     # ============================================================
+    def _moyee_is_delivery_only_after_removals(self):
+        """Return True when a subscription has soft-removed product lines and zero
+        active non-delivery product lines left (only delivery/shipping remains).
+        Legitimate B2B service/machine contracts without soft-removed lines are unaffected."""
+        self.ensure_one()
+        if not self._moyee_is_subscription_order():
+            return False
+        has_removed = any(
+            not l.display_type and getattr(l, "x_moyee_is_removed", False)
+            for l in self.order_line
+        )
+        if not has_removed:
+            return False
+        active_non_delivery = self.order_line.filtered(
+            lambda l: not l.display_type
+            and not getattr(l, "x_moyee_is_removed", False)
+            and l.product_id
+            and float(l.product_uom_qty or 0.0) > 0.0
+            and not l._moyee_is_delivery_line()
+        )
+        return not active_non_delivery
+
     def _get_invoiceable_lines(self, final=False):
         # Keep Odoo/sale_subscription logic (qty_to_invoice, one-time vs recurring,
-        # sections, down payments) and only drop soft-removed lines.
+        # sections, down payments), drop soft-removed / zero-qty lines, and never
+        # invoice delivery-only subscriptions whose products were all soft-removed.
         lines = super()._get_invoiceable_lines(final=final)
-        return lines.filtered(lambda l: l.display_type or not l.x_moyee_is_removed)
+        delivery_only_order_ids = set(
+            self.filtered(lambda o: o._moyee_is_delivery_only_after_removals()).ids
+        )
+        if delivery_only_order_ids:
+            lines = lines.filtered(lambda l: l.order_id.id not in delivery_only_order_ids)
+        return lines.filtered(
+            lambda l: l.display_type
+            or (
+                not getattr(l, "x_moyee_is_removed", False)
+                and float(l.product_uom_qty or 0.0) > 0.0
+            )
+        )
 
     def _create_invoices(self, grouped=False, final=False, date=None):
         invoices = super()._create_invoices(grouped=grouped, final=final, date=date)
+        delivery_only_order_ids = set(
+            self.filtered(lambda o: o._moyee_is_delivery_only_after_removals()).ids
+        )
         for inv in invoices:
+            if inv.state != "draft":
+                continue
             to_remove = inv.invoice_line_ids.filtered(
-                lambda il: il.sale_line_ids and all(sl.x_moyee_is_removed for sl in il.sale_line_ids)
+                lambda il: il.sale_line_ids and (
+                    all(
+                        getattr(sl, "x_moyee_is_removed", False)
+                        or float(sl.product_uom_qty or 0.0) <= 0.0
+                        for sl in il.sale_line_ids
+                    )
+                    or (
+                        delivery_only_order_ids
+                        and all(sl.order_id.id in delivery_only_order_ids for sl in il.sale_line_ids)
+                    )
+                )
             )
             if to_remove:
                 to_remove.unlink()
@@ -913,6 +962,90 @@ class SaleOrder(models.Model):
         )
         return True
 
+    def _moyee_ensure_safe_resume_next_date(self, log_note=True):
+        """When a paused or closed subscription becomes In Progress while its
+        next_invoice_date is missing or in the past (or today), push it to
+        tomorrow (today + 1 day).
+
+        Why tomorrow instead of today or leaving it in the past:
+        - Leaving a 3-month-old next_invoice_date causes Odoo's daily renewal cron
+          to fire once per day for 3+ consecutive days ("catch-up loop"), shipping
+          multiple duplicate deliveries back-to-back.
+        - Setting it to today can race with same-day Mollie/renewal crons (Mollie
+          already ran earlier today, so Odoo renews without payment).
+        - Setting it to tomorrow ensures Mollie and Odoo renewal both run cleanly
+          in sync exactly once, then advance by one full billing period.
+
+        Returns (old_date, new_date) if updated, else (None, None).
+        """
+        self.ensure_one()
+        field_name = self._moyee_get_subscription_next_date_field_name()
+        if not field_name:
+            return None, None
+
+        today = fields.Date.context_today(self)
+        current_date = self[field_name]
+        if current_date and current_date > today:
+            return None, None
+
+        new_date = today + relativedelta(days=1)
+        super(SaleOrder, self.sudo().with_context(moyee_skip_resume_date_guard=True)).write(
+            {field_name: new_date}
+        )
+        if log_note:
+            self.sudo().message_post(
+                body=_(
+                    "Moyee: next invoice date automatically updated from %s to %s "
+                    "on resume/reopen to prevent a catch-up renewal loop."
+                ) % (current_date or _("unset"), new_date),
+                subtype_xmlid="mail.mt_note",
+            )
+        return current_date, new_date
+
+    def write(self, vals):
+        resumed_orders = self.env["sale.order"]
+        if not self.env.context.get("moyee_skip_resume_date_guard"):
+            new_sub_state = vals.get("subscription_state")
+            new_sub_status = vals.get("subscription_status")
+            reactivating_state = (
+                new_sub_state == "3_progress"
+                or (
+                    isinstance(new_sub_status, str)
+                    and new_sub_status.lower() in ("3_progress", "in_progress", "progress", "running", "active", "open")
+                )
+            )
+            if reactivating_state:
+                for order in self:
+                    if not order._moyee_is_subscription_order():
+                        continue
+                    old_state = getattr(order, "subscription_state", False)
+                    old_status = str(getattr(order, "subscription_status", "") or "").lower()
+                    was_paused_or_closed = (
+                        old_state in ("4_paused", "6_churn")
+                        or old_status in ("4_paused", "paused", "pause", "suspended", "6_churn", "closed", "churned")
+                    )
+                    if not was_paused_or_closed:
+                        continue
+                    # Respect an explicit future date passed in the same write() call
+                    next_field = order._moyee_get_subscription_next_date_field_name()
+                    if next_field and vals.get(next_field):
+                        try:
+                            explicit_date = fields.Date.from_string(vals[next_field])
+                            if explicit_date and explicit_date > fields.Date.context_today(order):
+                                continue
+                        except Exception:
+                            pass
+                    resumed_orders |= order
+
+        res = super().write(vals)
+
+        if resumed_orders:
+            from_portal = bool(self.env.context.get("moyee_resume_from_portal"))
+            for order in resumed_orders:
+                order._moyee_ensure_safe_resume_next_date(log_note=not from_portal)
+
+        return res
+
     def moyee_portal_resume(self, *, portal_user_id, access_token=None):
         self.ensure_one()
         portal_user = self.env["res.users"].browse(int(portal_user_id)).exists()
@@ -922,15 +1055,26 @@ class SaleOrder(models.Model):
             raise AccessError(_("You cannot perform actions on behalf of another user."))
 
         self._moyee_portal_check_access(portal_user=portal_user, access_token=access_token, require_subscription=True)
-        self._moyee_set_subscription_paused_state(paused=False)
 
-        # Avoid an immediate catch-up renewal when the stored next date is in the past
         field_name = self._moyee_get_subscription_next_date_field_name()
-        if field_name and (not self[field_name] or self[field_name] < fields.Date.today()):
-            self.sudo().write({field_name: fields.Date.today()})
+        old_date = self[field_name] if field_name else None
+
+        self.with_context(moyee_resume_from_portal=True)._moyee_set_subscription_paused_state(paused=False)
+
+        # Fallback if _moyee_set_subscription_paused_state used a stage/method path instead of subscription_state write()
+        self._moyee_ensure_safe_resume_next_date(log_note=False)
+
+        new_date = self[field_name] if field_name else None
+        if field_name and new_date and new_date != old_date:
+            msg = _(
+                "Moyee: customer resumed the subscription via portal. "
+                "Next invoice date adjusted from %s to %s to prevent catch-up renewals."
+            ) % (old_date or _("unset"), new_date)
+        else:
+            msg = _("Moyee: customer resumed the subscription via portal.")
 
         self.sudo().message_post(
-            body=_("Moyee: customer resumed the subscription via portal."),
+            body=msg,
             subtype_xmlid="mail.mt_note",
             author_id=portal_user.partner_id.id,
         )
@@ -1141,7 +1285,9 @@ class SaleOrder(models.Model):
             self._moyee_recompute_line_price(line_to_update)
             self._moyee_launch_stock_rule(line_to_update)
         else:
-            sibling = self.order_line.filtered(lambda l: not l.display_type and not l.x_moyee_is_removed)
+            sibling = self._moyee_get_sub_lines() or self.order_line.filtered(
+                lambda l: not l.display_type and not l.x_moyee_is_removed
+            )
             vals = {
                 "order_id": self.id,
                 "product_id": product.id,

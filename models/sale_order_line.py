@@ -23,7 +23,16 @@ class SaleOrderLine(models.Model):
     def write(self, vals):
         if 'name' in vals and vals['name']:
             vals['name'] = self._clean_subscription_name(vals['name'])
-        return super().write(vals)
+        res = super().write(vals)
+        if vals.get("x_moyee_is_removed") and not self.env.context.get("moyee_skip_force_zero"):
+            to_zero = self.filtered(
+                lambda l: not l.display_type
+                and l.x_moyee_is_removed
+                and (float(l.product_uom_qty or 0.0) > 0.0 or float(l.price_unit or 0.0) != 0.0)
+            )
+            if to_zero:
+                to_zero.sudo().with_context(moyee_skip_force_zero=True)._moyee_force_zero_qty()
+        return res
 
     # NOTE: _prepare_invoice_line is intentionally NOT overridden anymore.
     # Removed lines are filtered out in sale.order._get_invoiceable_lines(), and
@@ -296,6 +305,20 @@ class SaleOrderLine(models.Model):
             if not line.order_id:
                 raise UserError(_("Invalid subscription line."))
             line.order_id._moyee_portal_check_access(portal_user=portal_user, access_token=access_token, require_subscription=True)
+
+        # Never allow removing the last active product via portal (prevents delivery-only renewals)
+        for order in self.mapped("order_id"):
+            order_targets = self.filtered(
+                lambda l: l.order_id.id == order.id and not l.display_type and not l.x_moyee_is_removed
+            )
+            if not order_targets:
+                continue
+            remaining_sub_lines = order._moyee_get_sub_lines() - order_targets
+            if not remaining_sub_lines:
+                raise UserError(_(
+                    "You cannot remove the last product from your subscription. "
+                    "Please add another product first, or pause/cancel your subscription instead."
+                ))
 
         now = fields.Datetime.now()
         for line in self:

@@ -264,17 +264,27 @@
                                                 <!-- Remove -->
                                                 <div class="moyee-actions">
                                                     <label class="form-label moyee-label d-none d-md-block">&#160;</label>
-                                                    <form t-attf-action="/my/subscriptions/{{ order.id }}/line/{{ line.id }}/remove"
-                                                          method="post" class="d-inline">
-                                                        <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
-                                                        <input type="hidden" name="access_token" t-att-value="access_token" t-if="access_token"/>
-                                                        <input type="hidden" name="reason" value="Removed by customer"/>
-                                                        <button class="btn btn-outline-danger moyee-btn-remove"
-                                                                type="submit"
-                                                                onclick="return confirm('Remove this product from your subscription?');">
+                                                    <t t-if="len(order._moyee_get_sub_lines()) &gt; 1">
+                                                        <form t-attf-action="/my/subscriptions/{{ order.id }}/line/{{ line.id }}/remove"
+                                                              method="post" class="d-inline">
+                                                            <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                                                            <input type="hidden" name="access_token" t-att-value="access_token" t-if="access_token"/>
+                                                            <input type="hidden" name="reason" value="Removed by customer"/>
+                                                            <button class="btn btn-outline-danger moyee-btn-remove"
+                                                                    type="submit"
+                                                                    onclick="return confirm('Remove this product from your subscription?');">
+                                                                Remove
+                                                            </button>
+                                                        </form>
+                                                    </t>
+                                                    <t t-else="">
+                                                        <button class="btn btn-outline-secondary moyee-btn-remove"
+                                                                type="button"
+                                                                disabled="disabled"
+                                                                title="Add another product first, or pause/cancel your subscription">
                                                             Remove
                                                         </button>
-                                                    </form>
+                                                    </t>
                                                 </div>
 
                                             </div>
