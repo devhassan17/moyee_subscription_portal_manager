@@ -432,6 +432,20 @@
                                     </div>
                                 </div>
                             </div>
+                            <div class="col-12 col-lg-6 o_setting_box">
+                                <div class="o_setting_left_pane"/>
+                                <div class="o_setting_right_pane">
+                                    <span class="o_form_label">Subscription Activity Dashboard</span>
+                                    <div class="text-muted">View all subscription changes (pauses, resumes, cancellations, next date edits, product/qty swaps, frequency &amp; address updates) with timestamps and before/after values.</div>
+                                    <div class="mt8">
+                                        <button name="%(action_moyee_subscription_activity_dashboard)d"
+                                                icon="oi-arrow-right"
+                                                string="Open Activity Dashboard"
+                                                type="action"
+                                                class="btn-link"/>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </block>
 
@@ -524,9 +538,15 @@
 
     <menuitem id="menu_moyee_portal_root"
               name="Moyee Portal"
-              action="action_moyee_portal_settings"
+              action="action_moyee_subscription_activity_dashboard"
               web_icon="moyee_subscription_portal_manager,static/description/icon.png"
               sequence="10"/>
+
+    <menuitem id="menu_moyee_portal_activity_dashboard"
+              name="Activity Dashboard"
+              parent="menu_moyee_portal_root"
+              action="action_moyee_subscription_activity_dashboard"
+              sequence="5"/>
 
     <menuitem id="menu_moyee_portal_settings"
               name="Configuration"

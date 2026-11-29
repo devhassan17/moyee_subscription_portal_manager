@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ================================================================ -->
+    <!-- Subscription Activity & Change Log Dashboard Views               -->
+    <!-- ================================================================ -->
+
+    <record id="view_moyee_subscription_change_log_list" model="ir.ui.view">
+        <field name="name">moyee.subscription.change.log.list</field>
+        <field name="model">moyee.subscription.change.log</field>
+        <field name="arch" type="xml">
+            <list string="Subscription Activity Dashboard"
+                  create="0" edit="0" delete="0"
+                  default_order="change_date desc, id desc"
+                  decoration-danger="change_type in ('cancel', 'product_remove')"
+                  decoration-warning="change_type in ('pause', 'auto_guard')"
+                  decoration-success="change_type in ('resume', 'product_add')"
+                  decoration-info="change_type in ('date_change', 'skip_delivery', 'plan_change', 'product_qty', 'product_edit', 'address_change')">
+                <header>
+                    <button name="action_sync_recent_chatter"
+                            type="object"
+                            string="Sync Last 30d Chatter History"
+                            class="btn-secondary"
+                            display="always"/>
+                </header>
+                <field name="change_date" string="Time"/>
+                <field name="order_id" string="Subscription"/>
+                <field name="partner_id" string="Customer"/>
+                <field name="change_type" widget="badge"
+                       decoration-danger="change_type in ('cancel', 'product_remove')"
+                       decoration-warning="change_type in ('pause', 'auto_guard')"
+                       decoration-success="change_type in ('resume', 'product_add')"
+                       decoration-info="change_type in ('date_change', 'skip_delivery', 'plan_change', 'product_qty', 'product_edit', 'address_change')"/>
+                <field name="source" widget="badge"
+                       decoration-primary="source == 'portal'"
+                       decoration-info="source == 'backend'"
+                       decoration-warning="source == 'system'"/>
+                <field name="old_value" string="Before" optional="show"/>
+                <field name="new_value" string="After" optional="show"/>
+                <field name="product_id" optional="show"/>
+                <field name="summary"/>
+                <field name="changed_by_id" widget="many2one_avatar_user"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+                <button name="action_open_subscription"
+                        type="object"
+                        string="Open"
+                        icon="fa-external-link"
+                        class="btn-link"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_moyee_subscription_change_log_form" model="ir.ui.view">
+        <field name="name">moyee.subscription.change.log.form</field>
+        <field name="model">moyee.subscription.change.log</field>
+        <field name="arch" type="xml">
+            <form string="Subscription Change Event" create="0" edit="0" delete="0">
+                <header>
+                    <button name="action_open_subscription"
+                            type="object"
+                            string="Open Subscription"
+                            class="btn-primary"
+                            icon="fa-external-link"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="summary"/></h1>
+                    </div>
+                    <group>
+                        <group string="Subscription &amp; Actor">
+                            <field name="change_date"/>
+                            <field name="order_id"/>
+                            <field name="partner_id"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="changed_by_id"/>
+                            <field name="source" widget="badge"/>
+                        </group>
+                        <group string="Change Details">
+                            <field name="change_type" widget="badge"/>
+                            <field name="subscription_state"/>
+                            <field name="field_name"/>
+                            <field name="product_id"/>
+                            <field name="old_value"/>
+                            <field name="new_value"/>
+                        </group>
+                    </group>
+                    <group string="Additional Details" invisible="not details">
+                        <field name="details" nolabel="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_moyee_subscription_change_log_kanban" model="ir.ui.view">
+        <field name="name">moyee.subscription.change.log.kanban</field>
+        <field name="model">moyee.subscription.change.log</field>
+        <field name="arch" type="xml">
+            <kanban create="0" edit="0" delete="0" default_order="change_date desc, id desc">
+                <field name="change_date"/>
+                <field name="order_id"/>
+                <field name="partner_id"/>
+                <field name="change_type"/>
+                <field name="source"/>
+                <field name="old_value"/>
+                <field name="new_value"/>
+                <field name="summary"/>
+                <field name="changed_by_id"/>
+                <templates>
+                    <t t-name="card">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <strong><field name="order_id"/></strong>
+                            <field name="change_type" widget="badge"/>
+                        </div>
+                        <div class="text-muted small mb-1">
+                            <field name="partner_id"/> · <field name="change_date"/>
+                        </div>
+                        <div class="mb-1">
+                            <field name="summary"/>
+                        </div>
+                        <div class="small text-muted" t-if="record.old_value.raw_value or record.new_value.raw_value">
+                            <t t-esc="record.old_value.value or '—'"/> → <strong><t t-esc="record.new_value.value or '—'"/></strong>
+                        </div>
+                        <footer class="d-flex justify-content-between align-items-center mt-2">
+                            <field name="source" widget="badge"/>
+                            <field name="changed_by_id" widget="many2one_avatar_user"/>
+                        </footer>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="view_moyee_subscription_change_log_graph" model="ir.ui.view">
+        <field name="name">moyee.subscription.change.log.graph</field>
+        <field name="model">moyee.subscription.change.log</field>
+        <field name="arch" type="xml">
+            <graph string="Subscription Changes Over Time" type="bar" stacked="True">
+                <field name="change_date" interval="day"/>
+                <field name="change_type"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_moyee_subscription_change_log_pivot" model="ir.ui.view">
+        <field name="name">moyee.subscription.change.log.pivot</field>
+        <field name="model">moyee.subscription.change.log</field>
+        <field name="arch" type="xml">
+            <pivot string="Subscription Changes Analysis">
+                <field name="change_type" type="row"/>
+                <field name="source" type="col"/>
+                <field name="change_date" interval="week" type="col"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_moyee_subscription_change_log_search" model="ir.ui.view">
+        <field name="name">moyee.subscription.change.log.search</field>
+        <field name="model">moyee.subscription.change.log</field>
+        <field name="arch" type="xml">
+            <search string="Search Subscription Changes">
+                <field name="order_name" string="Subscription"/>
+                <field name="partner_id" string="Customer"/>
+                <field name="summary"/>
+                <field name="product_id"/>
+                <field name="old_value"/>
+                <field name="new_value"/>
+                <field name="changed_by_id"/>
+                <separator/>
+                <filter name="filter_date" string="Change Date" date="change_date"/>
+                <filter name="filter_today" string="Today"
+                        domain="[('change_date', '&gt;=', context_today().strftime('%Y-%m-%d 00:00:00'))]"/>
+                <filter name="filter_last_7d" string="Last 7 Days"
+                        domain="[('change_date', '&gt;=', (context_today() - datetime.timedelta(days=7)).strftime('%Y-%m-%d 00:00:00'))]"/>
+                <filter name="filter_last_30d" string="Last 30 Days"
+                        domain="[('change_date', '&gt;=', (context_today() - datetime.timedelta(days=30)).strftime('%Y-%m-%d 00:00:00'))]"/>
+                <separator/>
+                <filter name="filter_portal" string="Customer Portal" domain="[('source', '=', 'portal')]"/>
+                <filter name="filter_backend" string="Backend (Staff)" domain="[('source', '=', 'backend')]"/>
+                <filter name="filter_system" string="System / Auto Guard" domain="[('source', '=', 'system')]"/>
+                <separator/>
+                <filter name="filter_lifecycle" string="Pause / Resume / Cancel"
+                        domain="[('change_type', 'in', ('pause', 'resume', 'cancel', 'state_change'))]"/>
+                <filter name="filter_dates" string="Date &amp; Skip Changes"
+                        domain="[('change_type', 'in', ('date_change', 'skip_delivery', 'auto_guard'))]"/>
+                <filter name="filter_products" string="Product &amp; Qty Changes"
+                        domain="[('change_type', 'in', ('product_add', 'product_remove', 'product_qty', 'product_edit', 'bulk_update'))]"/>
+                <filter name="filter_plans" string="Frequency / Plan Changes"
+                        domain="[('change_type', '=', 'plan_change')]"/>
+                <filter name="filter_addresses" string="Address Changes"
+                        domain="[('change_type', '=', 'address_change')]"/>
+                <filter name="filter_auto_guard" string="Auto Guard Fixes"
+                        domain="[('change_type', '=', 'auto_guard')]"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_order" string="Subscription" context="{'group_by': 'order_id'}"/>
+                    <filter name="group_type" string="What Changed" context="{'group_by': 'change_type'}"/>
+                    <filter name="group_source" string="Source" context="{'group_by': 'source'}"/>
+                    <filter name="group_partner" string="Customer" context="{'group_by': 'partner_id'}"/>
+                    <filter name="group_user" string="Changed By" context="{'group_by': 'changed_by_id'}"/>
+                    <filter name="group_day" string="Date (Day)" context="{'group_by': 'change_date:day'}"/>
+                    <filter name="group_company" string="Company" context="{'group_by': 'company_id'}" groups="base.group_multi_company"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Window Action -->
+    <record id="action_moyee_subscription_activity_dashboard" model="ir.actions.act_window">
+        <field name="name">Subscription Activity Dashboard</field>
+        <field name="res_model">moyee.subscription.change.log</field>
+        <field name="view_mode">list,kanban,graph,pivot,form</field>
+        <field name="search_view_id" ref="view_moyee_subscription_change_log_search"/>
+        <field name="context">{}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No subscription changes logged yet.
+            </p>
+            <p>
+                Every portal and backend subscription change (pause, resume, cancel, next date, skip, frequency, products, quantity, address, and auto-guard fixes) is automatically tracked here with exact timestamps and before/after values.
+            </p>
+            <p>
+                Click <strong>Sync Last 30d Chatter History</strong> above to import recent historical changes.
+            </p>
+        </field>
+    </record>
+
+</odoo>

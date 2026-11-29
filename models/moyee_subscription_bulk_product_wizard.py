@@ -419,6 +419,14 @@ class MoyeeSubscriptionBulkProductWizard(models.TransientModel):
                         ),
                         subtype_xmlid="mail.mt_note",
                     )
+                    order._moyee_log_change(
+                        "bulk_update",
+                        _("Bulk added '%s' (Qty: %s, Price: %s)") % (prod_name, self.add_qty, self.add_price_unit),
+                        source="backend",
+                        product_id=product.id,
+                        field_name="order_line",
+                        new_value=f"{prod_name} x{self.add_qty} @€{self.add_price_unit}",
+                    )
                     count += 1
             except Exception as e:
                 _logger.exception("Bulk product add failed for subscription SO %s: %s", order.name, e)
@@ -512,6 +520,16 @@ class MoyeeSubscriptionBulkProductWizard(models.TransientModel):
                                 self.remove_reason or _("(bulk operation)"),
                             ),
                             subtype_xmlid="mail.mt_note",
+                        )
+                        order._moyee_log_change(
+                            "bulk_update",
+                            _("Bulk soft-removed '%s'") % prod_name,
+                            source="backend",
+                            product_id=product.id,
+                            field_name="order_line",
+                            old_value=prod_name,
+                            new_value="Removed (qty 0)",
+                            details=self.remove_reason or False,
                         )
                         count += 1
             except Exception as e:

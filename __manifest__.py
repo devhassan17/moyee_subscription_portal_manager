@@ -31,6 +31,7 @@ Portal + backend build:
         "views/portal_my_account_templates.xml",
         "views/frontend_layout_templates.xml",
         "views/moyee_subscription_bulk_product_wizard_views.xml",
+        "views/moyee_subscription_dashboard_views.xml",
         "views/res_config_settings_views.xml",
         "reports/report_invoice.xml",
     ],

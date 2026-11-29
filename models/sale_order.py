@@ -35,6 +35,20 @@ class SaleOrder(models.Model):
         domain=[("x_moyee_is_removed", "=", True)],
     )
 
+    moyee_change_log_ids = fields.One2many(
+        comodel_name="moyee.subscription.change.log",
+        inverse_name="order_id",
+        string="Change History",
+    )
+
+    def _moyee_log_change(self, change_type, summary, **kwargs):
+        self.ensure_one()
+        if "moyee.subscription.change.log" not in self.env:
+            return
+        self.env["moyee.subscription.change.log"].log_change(
+            self, change_type, summary, **kwargs
+        )
+
     moyee_active_product_names = fields.Char(
         string="Active Products",
         compute="_compute_moyee_active_product_names",
@@ -288,7 +302,7 @@ class SaleOrder(models.Model):
         over all periods, so Odoo's 'cannot decrease below delivered' rule would block
         any reduction. Try the ORM first; fall back to SQL when decreasing.
         """
-        line = line.sudo()
+        line = line.sudo().with_context(moyee_skip_line_qty_audit=True)
         try:
             with self.env.cr.savepoint():
                 line.write({"product_uom_qty": qty})
@@ -753,7 +767,7 @@ class SaleOrder(models.Model):
 
         # ✅ Write to correct field name used by this DB (plan_id)
         old_plan = self[plan_field]
-        self.sudo().write({plan_field: plan_id})
+        self.sudo().with_context(moyee_skip_backend_audit=True).write({plan_field: plan_id})
 
         # Prices depend on the plan (pricelist rules per plan) -> recompute them
         if old_plan.id != plan_id:
@@ -761,12 +775,23 @@ class SaleOrder(models.Model):
                 self._moyee_recompute_line_price(line)
             self._moyee_auto_recompute_delivery()
 
+        new_plan_name = self[plan_field].display_name or "-"
+        old_plan_name = old_plan.display_name or "-"
         self.sudo().message_post(
             body=_("Moyee: customer changed subscription interval via portal (%s → %s).") % (
-                old_plan.display_name or "-", self[plan_field].display_name
+                old_plan_name, new_plan_name
             ),
             subtype_xmlid="mail.mt_note",
             author_id=portal_user.partner_id.id,
+        )
+        self._moyee_log_change(
+            "plan_change",
+            _("Interval changed via portal: %s → %s") % (old_plan_name, new_plan_name),
+            source="portal",
+            changed_by_id=portal_user.id,
+            field_name=plan_field,
+            old_value=old_plan_name,
+            new_value=new_plan_name,
         )
         return True
 
@@ -868,17 +893,21 @@ class SaleOrder(models.Model):
             raise AccessError(_("You cannot perform actions on behalf of another user."))
 
         self._moyee_portal_check_access(portal_user=portal_user, access_token=access_token, require_subscription=True)
-        self._moyee_set_subscription_paused_state(paused=True)
+        self.with_context(moyee_skip_backend_audit=True)._moyee_set_subscription_paused_state(paused=True)
 
-        if pause_until_date:
-            field_name = self._moyee_get_subscription_next_date_field_name()
-            if field_name:
-                try:
-                    target_date = fields.Date.from_string(pause_until_date)
-                    if target_date and target_date > fields.Date.today():
-                        self.sudo().write({field_name: target_date})
-                except Exception:
-                    pass
+        old_next = None
+        new_next = None
+        field_name = self._moyee_get_subscription_next_date_field_name()
+        if field_name:
+            old_next = self[field_name]
+        if pause_until_date and field_name:
+            try:
+                target_date = fields.Date.from_string(pause_until_date)
+                if target_date and target_date > fields.Date.today():
+                    self.sudo().with_context(moyee_skip_backend_audit=True).write({field_name: target_date})
+                    new_next = target_date
+            except Exception:
+                pass
 
         self.sudo().message_post(
             body=_("Moyee: customer paused the subscription via portal.") + (
@@ -886,6 +915,15 @@ class SaleOrder(models.Model):
             ),
             subtype_xmlid="mail.mt_note",
             author_id=portal_user.partner_id.id,
+        )
+        self._moyee_log_change(
+            "pause",
+            _("Subscription paused via portal") + (f" (target resume: {new_next or pause_until_date})" if pause_until_date else ""),
+            source="portal",
+            changed_by_id=portal_user.id,
+            field_name="subscription_state",
+            old_value="In Progress" + (f" (next: {old_next})" if old_next else ""),
+            new_value="Paused" + (f" (target: {new_next or pause_until_date})" if pause_until_date else ""),
         )
         return True
 
@@ -954,11 +992,20 @@ class SaleOrder(models.Model):
 
         new_date = current_date + relativedelta(months=months, weeks=weeks, days=days)
 
-        self.sudo().write({field_name: new_date})
+        self.sudo().with_context(moyee_skip_backend_audit=True).write({field_name: new_date})
         self.sudo().message_post(
             body=_("Moyee: customer skipped next delivery via portal. Next date: %s") % new_date,
             subtype_xmlid="mail.mt_note",
             author_id=portal_user.partner_id.id,
+        )
+        self._moyee_log_change(
+            "skip_delivery",
+            _("Skipped next delivery via portal: %s → %s") % (current_date, new_date),
+            source="portal",
+            changed_by_id=portal_user.id,
+            field_name=field_name,
+            old_value=str(current_date),
+            new_value=str(new_date),
         )
         return True
 
@@ -989,7 +1036,7 @@ class SaleOrder(models.Model):
             return None, None
 
         new_date = today + relativedelta(days=1)
-        super(SaleOrder, self.sudo().with_context(moyee_skip_resume_date_guard=True)).write(
+        super(SaleOrder, self.sudo().with_context(moyee_skip_resume_date_guard=True, moyee_skip_backend_audit=True)).write(
             {field_name: new_date}
         )
         if log_note:
@@ -1000,10 +1047,35 @@ class SaleOrder(models.Model):
                 ) % (current_date or _("unset"), new_date),
                 subtype_xmlid="mail.mt_note",
             )
+        self._moyee_log_change(
+            "auto_guard",
+            _("Auto-adjusted stale next invoice date on resume: %s → %s") % (current_date or _("unset"), new_date),
+            source="system",
+            field_name=field_name,
+            old_value=str(current_date or ""),
+            new_value=str(new_date),
+            details=_("Prevented catch-up multi-renewal loop after resuming a paused/closed subscription."),
+        )
         return current_date, new_date
 
     def write(self, vals):
         resumed_orders = self.env["sale.order"]
+        audit_snapshots = {}
+        skip_audit = bool(self.env.context.get("moyee_skip_backend_audit"))
+        watched_fields = {
+            f for f in ("subscription_state", "subscription_status", "next_invoice_date", "recurring_next_date",
+                        "plan_id", "recurring_plan_id", "partner_shipping_id", "partner_invoice_id")
+            if f in vals and f in self._fields
+        }
+        if not skip_audit and watched_fields:
+            for order in self:
+                if order._moyee_is_subscription_order():
+                    snap = {}
+                    for f in watched_fields:
+                        v = order[f]
+                        snap[f] = v.display_name if hasattr(v, "display_name") else v
+                    audit_snapshots[order.id] = snap
+
         if not self.env.context.get("moyee_skip_resume_date_guard"):
             new_sub_state = vals.get("subscription_state")
             new_sub_status = vals.get("subscription_status")
@@ -1039,6 +1111,70 @@ class SaleOrder(models.Model):
 
         res = super().write(vals)
 
+        if audit_snapshots:
+            is_system_user = self.env.user.id == 1 or self.env.user._is_system() if hasattr(self.env.user, "_is_system") else self.env.user.id == 1
+            src = "system" if is_system_user else "backend"
+            state_labels = dict(self._fields["subscription_state"].selection) if "subscription_state" in self._fields else {}
+            for order in self:
+                snap = audit_snapshots.get(order.id)
+                if not snap:
+                    continue
+                for f, old_v in snap.items():
+                    raw_new = order[f]
+                    new_v = raw_new.display_name if hasattr(raw_new, "display_name") else raw_new
+                    if old_v == new_v:
+                        continue
+                    if f in ("subscription_state", "subscription_status"):
+                        old_lbl = state_labels.get(old_v, old_v) if f == "subscription_state" else old_v
+                        new_lbl = state_labels.get(new_v, new_v) if f == "subscription_state" else new_v
+                        if new_v == "4_paused" or "pause" in str(new_v).lower():
+                            ctype = "pause"
+                        elif new_v == "3_progress" and old_v in ("4_paused", "6_churn"):
+                            ctype = "resume"
+                        elif new_v == "6_churn" or "churn" in str(new_v).lower() or "closed" in str(new_v).lower():
+                            ctype = "cancel"
+                        else:
+                            ctype = "state_change"
+                        order._moyee_log_change(
+                            ctype,
+                            _("Status changed: %s → %s") % (old_lbl or "-", new_lbl or "-"),
+                            source=src,
+                            field_name=f,
+                            old_value=old_lbl,
+                            new_value=new_lbl,
+                        )
+                    elif f in ("next_invoice_date", "recurring_next_date"):
+                        # Avoid flooding dashboard with routine daily renewal cron advances by OdooBot
+                        if is_system_user:
+                            continue
+                        order._moyee_log_change(
+                            "date_change",
+                            _("Next invoice date changed: %s → %s") % (old_v or "-", new_v or "-"),
+                            source=src,
+                            field_name=f,
+                            old_value=old_v,
+                            new_value=new_v,
+                        )
+                    elif f in ("plan_id", "recurring_plan_id"):
+                        order._moyee_log_change(
+                            "plan_change",
+                            _("Plan changed: %s → %s") % (old_v or "-", new_v or "-"),
+                            source=src,
+                            field_name=f,
+                            old_value=old_v,
+                            new_value=new_v,
+                        )
+                    elif f in ("partner_shipping_id", "partner_invoice_id"):
+                        label = _("Shipping address") if f == "partner_shipping_id" else _("Billing address")
+                        order._moyee_log_change(
+                            "address_change",
+                            _("%s updated: %s → %s") % (label, old_v or "-", new_v or "-"),
+                            source=src,
+                            field_name=f,
+                            old_value=old_v,
+                            new_value=new_v,
+                        )
+
         if resumed_orders:
             from_portal = bool(self.env.context.get("moyee_resume_from_portal"))
             for order in resumed_orders:
@@ -1059,7 +1195,7 @@ class SaleOrder(models.Model):
         field_name = self._moyee_get_subscription_next_date_field_name()
         old_date = self[field_name] if field_name else None
 
-        self.with_context(moyee_resume_from_portal=True)._moyee_set_subscription_paused_state(paused=False)
+        self.with_context(moyee_resume_from_portal=True, moyee_skip_backend_audit=True)._moyee_set_subscription_paused_state(paused=False)
 
         # Fallback if _moyee_set_subscription_paused_state used a stage/method path instead of subscription_state write()
         self._moyee_ensure_safe_resume_next_date(log_note=False)
@@ -1077,6 +1213,15 @@ class SaleOrder(models.Model):
             body=msg,
             subtype_xmlid="mail.mt_note",
             author_id=portal_user.partner_id.id,
+        )
+        self._moyee_log_change(
+            "resume",
+            _("Subscription resumed via portal") + (f" (next date: {old_date} → {new_date})" if new_date and new_date != old_date else ""),
+            source="portal",
+            changed_by_id=portal_user.id,
+            field_name="subscription_state",
+            old_value="Paused" + (f" (next: {old_date})" if old_date else ""),
+            new_value="In Progress" + (f" (next: {new_date})" if new_date else ""),
         )
         return True
 
@@ -1127,7 +1272,7 @@ class SaleOrder(models.Model):
             raise AccessError(_("You cannot perform actions on behalf of another user."))
 
         self._moyee_portal_check_access(portal_user=portal_user, access_token=access_token, require_subscription=True)
-        close_reason = self._moyee_set_subscription_closed_state(reason=reason)
+        close_reason = self.with_context(moyee_skip_backend_audit=True)._moyee_set_subscription_closed_state(reason=reason)
 
         reason_label = close_reason.display_name if close_reason else (reason or "")
         body_msg = Markup("%s") % _("Moyee: customer cancelled/closed the subscription via portal.")
@@ -1138,6 +1283,16 @@ class SaleOrder(models.Model):
             body=body_msg,
             subtype_xmlid="mail.mt_note",
             author_id=portal_user.partner_id.id,
+        )
+        self._moyee_log_change(
+            "cancel",
+            _("Subscription cancelled via portal") + (f" ({reason_label})" if reason_label else ""),
+            source="portal",
+            changed_by_id=portal_user.id,
+            field_name="subscription_state",
+            old_value="In Progress",
+            new_value="Churned / Closed",
+            details=reason_label or False,
         )
         return True
 
@@ -1172,11 +1327,21 @@ class SaleOrder(models.Model):
         if value > fields.Date.today() + relativedelta(months=6):
             raise ValidationError(_("The next delivery date cannot be more than 6 months ahead. Please pause the subscription instead."))
 
-        self.sudo().write({field_name: value})
+        old_date = self[field_name]
+        self.sudo().with_context(moyee_skip_backend_audit=True).write({field_name: value})
         self.sudo().message_post(
             body=_("Moyee: customer updated next date via portal (%s).") % field_name,
             subtype_xmlid="mail.mt_note",
             author_id=portal_user.partner_id.id,
+        )
+        self._moyee_log_change(
+            "date_change",
+            _("Next date changed via portal: %s → %s") % (old_date or "-", value),
+            source="portal",
+            changed_by_id=portal_user.id,
+            field_name=field_name,
+            old_value=str(old_date or ""),
+            new_value=str(value),
         )
         return True
 
@@ -1313,6 +1478,15 @@ class SaleOrder(models.Model):
             subtype_xmlid="mail.mt_note",
             author_id=portal_user.partner_id.id,
         )
+        self._moyee_log_change(
+            "product_add",
+            _("Product added/updated via portal: %s (qty %s)") % (product.display_name, qty),
+            source="portal",
+            changed_by_id=portal_user.id,
+            product_id=product.id,
+            field_name="order_line",
+            new_value=f"{product.display_name} x{qty}",
+        )
         return True
 
     def _moyee_partner_is_shared(self, partner):
@@ -1388,11 +1562,27 @@ class SaleOrder(models.Model):
         if not vals:
             raise UserError(_("Please fill at least one address field."))
 
-        self.sudo().write(vals)
+        old_ship = self.partner_shipping_id.display_name if self.partner_shipping_id else "-"
+        old_inv = self.partner_invoice_id.display_name if self.partner_invoice_id else "-"
+        self.sudo().with_context(moyee_skip_backend_audit=True).write(vals)
         self.sudo().message_post(
             body=_("Moyee: customer updated full addresses via portal."),
             subtype_xmlid="mail.mt_note",
             author_id=portal_user.partner_id.id,
+        )
+        changed_parts = []
+        if ship_partner:
+            changed_parts.append(f"Shipping: {ship_partner.street or ''} {ship_partner.zip or ''} {ship_partner.city or ''}".strip())
+        if inv_partner:
+            changed_parts.append(f"Billing: {inv_partner.street or ''} {inv_partner.zip or ''} {inv_partner.city or ''}".strip())
+        self._moyee_log_change(
+            "address_change",
+            _("Address updated via portal"),
+            source="portal",
+            changed_by_id=portal_user.id,
+            field_name="partner_shipping_id",
+            old_value=f"Ship: {old_ship} | Inv: {old_inv}",
+            new_value=" | ".join(changed_parts) if changed_parts else "-",
         )
         return True
 
@@ -1437,6 +1627,16 @@ class SaleOrder(models.Model):
             ),
             subtype_xmlid="mail.mt_note",
             author_id=portal_user.partner_id.id,
+        )
+        self._moyee_log_change(
+            "product_qty",
+            _("Quantity changed via portal: %s (%s → %s)") % (product_label, old_qty, qty),
+            source="portal",
+            changed_by_id=portal_user.id,
+            product_id=line.product_id.id if line.product_id else False,
+            field_name="product_uom_qty",
+            old_value=str(old_qty),
+            new_value=str(qty),
         )
         return True
 
@@ -1560,6 +1760,16 @@ class SaleOrder(models.Model):
             ),
             subtype_xmlid="mail.mt_note",
             author_id=portal_user.partner_id.id,
+        )
+        self._moyee_log_change(
+            "product_edit",
+            _("Product switched via portal: %s → %s") % (old_product.display_name, target_product.display_name),
+            source="portal",
+            changed_by_id=portal_user.id,
+            product_id=target_product.id,
+            field_name="product_id",
+            old_value=old_product.display_name,
+            new_value=f"{target_product.display_name}" + (f" (qty {new_qty})" if new_qty is not None else ""),
         )
         return True
 

@@ -23,7 +23,40 @@ class SaleOrderLine(models.Model):
     def write(self, vals):
         if 'name' in vals and vals['name']:
             vals['name'] = self._clean_subscription_name(vals['name'])
+        qty_snapshots = {}
+        if (
+            "product_uom_qty" in vals
+            and not vals.get("x_moyee_is_removed")
+            and not self.env.context.get("moyee_skip_line_qty_audit")
+        ):
+            for l in self:
+                if (
+                    not l.display_type
+                    and not l.x_moyee_is_removed
+                    and l.order_id
+                    and l.order_id.state in ("sale", "done")
+                    and l._moyee_is_subscription_line()
+                    and not l._moyee_is_delivery_line()
+                ):
+                    qty_snapshots[l.id] = float(l.product_uom_qty or 0.0)
         res = super().write(vals)
+        if qty_snapshots:
+            is_sys = self.env.user.id == 1
+            for l in self:
+                if l.id in qty_snapshots and not l.x_moyee_is_removed:
+                    old_q = qty_snapshots[l.id]
+                    new_q = float(l.product_uom_qty or 0.0)
+                    if old_q != new_q and not is_sys:
+                        pname = l.product_id.display_name if l.product_id else (l.name or "-")
+                        l.order_id._moyee_log_change(
+                            "product_qty",
+                            _("Quantity changed in backend: %s (%s → %s)") % (pname, old_q, new_q),
+                            source="backend",
+                            product_id=l.product_id.id if l.product_id else False,
+                            field_name="product_uom_qty",
+                            old_value=str(old_q),
+                            new_value=str(new_q),
+                        )
         if vals.get("x_moyee_is_removed") and not self.env.context.get("moyee_skip_force_zero"):
             to_zero = self.filtered(
                 lambda l: not l.display_type
@@ -264,6 +297,7 @@ class SaleOrderLine(models.Model):
                 line._moyee_force_zero_qty()
                 continue
 
+            old_qty = line.product_uom_qty
             vals = line._moyee_soft_remove_vals(self.env.user.id, reason=reason, now=now)
             line.write(vals)
             line._moyee_force_zero_qty()
@@ -283,6 +317,16 @@ class SaleOrderLine(models.Model):
                 reason or _("(no reason provided)"),
             )
             line.order_id.message_post(body=body, subtype_xmlid="mail.mt_note")
+            line.order_id._moyee_log_change(
+                "product_remove",
+                _("Product removed in backend: %s (qty %s → 0)") % (product_label, old_qty),
+                source="backend",
+                product_id=line.product_id.id if line.product_id else False,
+                field_name="order_line",
+                old_value=f"{product_label} x{old_qty}",
+                new_value="Removed (qty 0)",
+                details=reason or False,
+            )
             line.order_id._moyee_auto_recompute_delivery()
 
         return True
@@ -328,6 +372,7 @@ class SaleOrderLine(models.Model):
                 line.sudo()._moyee_force_zero_qty()
                 continue
 
+            old_qty = line.product_uom_qty
             vals = line._moyee_soft_remove_vals(portal_user.id, reason=reason, now=now)
             line.sudo().write(vals)
             line.sudo()._moyee_force_zero_qty()
@@ -350,6 +395,17 @@ class SaleOrderLine(models.Model):
                 body=body,
                 subtype_xmlid="mail.mt_note",
                 author_id=portal_user.partner_id.id,
+            )
+            line.order_id._moyee_log_change(
+                "product_remove",
+                _("Product removed via portal: %s (qty %s → 0)") % (product_label, old_qty),
+                source="portal",
+                changed_by_id=portal_user.id,
+                product_id=line.product_id.id if line.product_id else False,
+                field_name="order_line",
+                old_value=f"{product_label} x{old_qty}",
+                new_value="Removed (qty 0)",
+                details=reason or False,
             )
             line.order_id._moyee_auto_recompute_delivery()
 
@@ -380,6 +436,7 @@ class SaleOrderLine(models.Model):
 
             now = fields.Datetime.now()
             for line in to_soft_remove:
+                old_qty = line.product_uom_qty
                 # write as employee user
                 line.write(
                     line._moyee_soft_remove_vals(
@@ -395,6 +452,15 @@ class SaleOrderLine(models.Model):
                 line.order_id.message_post(
                     body=_("Moyee: '%s' was removed (delete action converted to soft remove).") % product_label,
                     subtype_xmlid="mail.mt_note",
+                )
+                line.order_id._moyee_log_change(
+                    "product_remove",
+                    _("Product deleted (soft-removed) in backend: %s (qty %s → 0)") % (product_label, old_qty),
+                    source="backend",
+                    product_id=line.product_id.id if line.product_id else False,
+                    field_name="order_line",
+                    old_value=f"{product_label} x{old_qty}",
+                    new_value="Removed (qty 0)",
                 )
 
         remaining = self - to_soft_remove
