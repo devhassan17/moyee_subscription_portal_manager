@@ -1538,7 +1538,7 @@
                                                  <option value="250g" t-att-selected="line_weight == '250g'">
                                                      <t t-if="is_de">250 Gramm</t>
                                                      <t t-elif="is_nl">250 gram</t>
-                                                     <t t-else="">250 gram</t>
+                                                     <t t-else="">250 g</t>
                                                  </option>
                                                  <option value="25caps" t-att-selected="line_weight == '25caps'">
                                                      <t t-if="is_de">25 Kapseln</t>
