@@ -21,6 +21,7 @@
                             type="object"
                             string="Sync Last 30d Chatter History"
                             class="btn-secondary"
+                            groups="moyee_subscription_portal_manager.group_moyee_subscription_manager,base.group_system"
                             display="always"/>
                 </header>
                 <field name="change_date" string="Time"/>
@@ -85,7 +86,7 @@
                         </group>
                     </group>
                     <group string="Additional Details" invisible="not details">
-                        <field name="details" nolabel="1"/>
+                        <field name="details" nolabel="1" colspan="2"/>
                     </group>
                 </sheet>
             </form>
@@ -119,7 +120,7 @@
                             <field name="summary"/>
                         </div>
                         <div class="small text-muted" t-if="record.old_value.raw_value or record.new_value.raw_value">
-                            <t t-esc="record.old_value.value or '—'"/> → <strong><t t-esc="record.new_value.value or '—'"/></strong>
+                            <t t-out="record.old_value.value or '—'"/> → <strong><t t-out="record.new_value.value or '—'"/></strong>
                         </div>
                         <footer class="d-flex justify-content-between align-items-center mt-2">
                             <field name="source" widget="badge"/>

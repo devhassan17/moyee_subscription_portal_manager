@@ -6,8 +6,16 @@ from dateutil.relativedelta import relativedelta
 from markupsafe import Markup
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tools import consteq
 
 _logger = logging.getLogger(__name__)
+
+_MOYEE_EXCLUDE_PRODUCT_RE = re.compile(
+    r"\b(onderhoud|service|maintenance|installatie|repair|reparatie|"
+    r"schoonmaak|cleaning|reiniging|optie|support|delivery|shipping|"
+    r"bezorg\w*|levering\w*|verzend\w*|transport\w*|postnl|dhl|ups|discount|promo|coupon)\b",
+    re.IGNORECASE,
+)
 
 
 class SaleOrder(models.Model):
@@ -319,7 +327,7 @@ class SaleOrder(models.Model):
         self.ensure_one()
         portal_user = portal_user or self.env.user
 
-        token_ok = bool(access_token and self.access_token and access_token == self.access_token)
+        token_ok = bool(access_token and self.access_token and consteq(str(access_token), str(self.access_token)))
         is_employee = self.env.user.has_group("base.group_user")
 
         # 1. Identity check (skipped for a valid share-token or employees)
@@ -450,48 +458,45 @@ class SaleOrder(models.Model):
 
         products = Product.search(domain, order="name, id", limit=300)
 
-        exclude_regex = re.compile(
-            r"\b(onderhoud|service|maintenance|installatie|repair|reparatie|"
-            r"schoonmaak|cleaning|reiniging|optie|support|delivery|shipping|"
-            r"bezorg\w*|levering\w*|verzend\w*|transport\w*|postnl|dhl|ups|discount|promo|coupon)\b",
-            re.IGNORECASE,
-        )
-        filtered_products = Product.browse()
+        matched_ids = []
         for p in products:
             if getattr(p, "is_delivery", False) or getattr(p.product_tmpl_id, "is_delivery", False):
                 continue
             p_name = p.name or ""
             p_code = p.default_code or ""
-            if exclude_regex.search(p_name) or exclude_regex.search(p_code):
+            if _MOYEE_EXCLUDE_PRODUCT_RE.search(p_name) or _MOYEE_EXCLUDE_PRODUCT_RE.search(p_code):
                 continue
             if self._moyee_is_subscription_product(p):
-                filtered_products += p
+                matched_ids.append(p.id)
 
         # Fallback if no products matched the strict subscription tag/flag domain:
-        if not filtered_products:
+        if not matched_ids:
             fallback_products = Product.search(base_domain, order="name, id", limit=300)
             for p in fallback_products:
                 if getattr(p, "is_delivery", False) or getattr(p.product_tmpl_id, "is_delivery", False):
                     continue
                 p_name = p.name or ""
                 p_code = p.default_code or ""
-                if exclude_regex.search(p_name) or exclude_regex.search(p_code):
+                if _MOYEE_EXCLUDE_PRODUCT_RE.search(p_name) or _MOYEE_EXCLUDE_PRODUCT_RE.search(p_code):
                     continue
-                filtered_products += p
+                matched_ids.append(p.id)
 
-        return filtered_products
+        return Product.browse(matched_ids)
 
     @api.model
-    def moyee_extract_product_metadata(self, product=None):
+    def moyee_extract_product_metadata(self, product=None, product_en=None):
         """
         Extract Grind and Weight from product attributes or name.
-        Returns (grind, weight)
+        Returns (grind, weight).
+        Pass pre-switched `product_en` (in lang='en_US') when iterating batches
+        to preserve Odoo ORM prefetching.
         """
         if not product:
             return "other", "other"
 
         # Always check product in base en_US context first for deterministic attribute matching
-        product_en = product.sudo().with_context(lang='en_US')
+        if product_en is None:
+            product_en = product.sudo().with_context(lang='en_US')
 
         grind = "other"
         weight = "other"
@@ -518,7 +523,7 @@ class SaleOrder(models.Model):
                     if is_grind_attr or any(kw in val_name for kw in ("whole", "boon", "bonen", "bohn", "ganz", "filter", "gemahlen", "snelfilter", "espresso", "capsule", "kapsel", "cup")):
                         if any(kw in val_name for kw in ("capsule", "kapsel", "cup")):
                             grind = "capsules"
-                        elif any(kw in val_name for kw in ("whole", "boon", "bonen", "bohn", "bonen", "ganz", "ganze", "bean", "beans", "unground")):
+                        elif any(kw in val_name for kw in ("whole", "boon", "bonen", "bohn", "ganz", "ganze", "bean", "beans", "unground")):
                             grind = "whole"
                         elif any(kw in val_name for kw in ("espresso", "espressomaling", "espressomahlung")):
                             grind = "espresso"
@@ -537,7 +542,7 @@ class SaleOrder(models.Model):
                     if is_weight_attr or any(kw in v_clean for kw in ("1kg", "250g", "25caps", "kapsel")):
                         if any(kw in v_clean for kw in ("capsules", "capsule", "kapsel", "kapseln", "cups", "25caps")):
                             weight = "25caps"
-                        elif any(kw in v_clean for kw in ("1kg", "1.0kg", "1000g", "1000 g")):
+                        elif any(kw in v_clean for kw in ("1kg", "1.0kg", "1000g", "1000gram", "1000gramm")):
                             weight = "1kg"
                         elif any(kw in v_clean for kw in ("250g", "250gram", "250gramm", "0.25kg")) or "250" in v_clean:
                             weight = "250g"
@@ -559,7 +564,7 @@ class SaleOrder(models.Model):
             if grind == "other":
                 if any(kw in name for kw in ("capsule", "kapsel", "cup")):
                     grind = "capsules"
-                elif any(kw in name for kw in ("whole", "boon", "bonen", "bohn", "bonen", "ganz", "ganze", "bean", "beans", "unground")):
+                elif any(kw in name for kw in ("whole", "boon", "bonen", "bohn", "ganz", "ganze", "bean", "beans", "unground")):
                     grind = "whole"
                 elif any(kw in name for kw in ("espresso grind", "espressogrind", "espressomahlung", "espressomaling", "espresso")):
                     grind = "espresso"
@@ -903,7 +908,7 @@ class SaleOrder(models.Model):
         if pause_until_date and field_name:
             try:
                 target_date = fields.Date.from_string(pause_until_date)
-                if target_date and target_date > fields.Date.today():
+                if target_date and target_date > fields.Date.context_today(self):
                     self.sudo().with_context(moyee_skip_backend_audit=True).write({field_name: target_date})
                     new_next = target_date
             except Exception:
@@ -947,8 +952,9 @@ class SaleOrder(models.Model):
         if not field_name:
             raise UserError(_("This subscription does not expose a next date field."))
 
-        current_date = self[field_name] or fields.Date.today()
-        if current_date > fields.Date.today() + relativedelta(months=6):
+        today = fields.Date.context_today(self)
+        current_date = self[field_name] or today
+        if current_date > today + relativedelta(months=6):
             raise UserError(_("Your next delivery is already more than 6 months ahead. Please pause the subscription instead."))
         
         # Calculate interval to skip
@@ -1322,9 +1328,10 @@ class SaleOrder(models.Model):
         if not value:
             raise ValidationError(_("Please select a date."))
 
-        if value < fields.Date.today():
+        today = fields.Date.context_today(self)
+        if value < today:
             raise ValidationError(_("The next delivery date cannot be in the past."))
-        if value > fields.Date.today() + relativedelta(months=6):
+        if value > today + relativedelta(months=6):
             raise ValidationError(_("The next delivery date cannot be more than 6 months ahead. Please pause the subscription instead."))
 
         old_date = self[field_name]
@@ -1513,11 +1520,11 @@ class SaleOrder(models.Model):
         return False
 
     def _moyee_portal_upsert_child_address(self, portal_user, vals, addr_type):
-        """Return a child address of the customer for this order.
+        """Return a child address of the order's customer for this order.
         Never touches the commercial partner and never edits an address that is
         shared with other documents: a new child address is created instead."""
         self.ensure_one()
-        commercial = portal_user.partner_id.commercial_partner_id
+        commercial = self.partner_id.commercial_partner_id if self.partner_id else portal_user.partner_id.commercial_partner_id
 
         vals = vals or {}
         if not any(vals.get(k) for k in ("street", "city", "zip")):
@@ -1565,6 +1572,8 @@ class SaleOrder(models.Model):
         old_ship = self.partner_shipping_id.display_name if self.partner_shipping_id else "-"
         old_inv = self.partner_invoice_id.display_name if self.partner_invoice_id else "-"
         self.sudo().with_context(moyee_skip_backend_audit=True).write(vals)
+        if ship_partner:
+            self._moyee_auto_recompute_delivery()
         self.sudo().message_post(
             body=_("Moyee: customer updated full addresses via portal."),
             subtype_xmlid="mail.mt_note",
@@ -1603,7 +1612,14 @@ class SaleOrder(models.Model):
         if not line or line.order_id.id != self.id:
             raise ValidationError(_("Invalid subscription line."))
 
-        if line.display_type or line.x_moyee_is_removed:
+        if (
+            line.display_type
+            or line.x_moyee_is_removed
+            or line._moyee_is_delivery_line()
+            or float(line.price_unit or 0.0) < 0.0
+            or float(line.price_total or 0.0) < 0.0
+            or line not in self._moyee_get_sub_lines()
+        ):
             raise UserError(_("This line cannot be updated."))
 
         qty = self._moyee_validate_portal_qty(qty)
@@ -1675,19 +1691,29 @@ class SaleOrder(models.Model):
         if not line or line.order_id.id != self.id:
             raise ValidationError(_("Invalid subscription line."))
 
-        if line.display_type or line.x_moyee_is_removed:
+        if (
+            line.display_type
+            or line.x_moyee_is_removed
+            or line._moyee_is_delivery_line()
+            or float(line.price_unit or 0.0) < 0.0
+            or float(line.price_total or 0.0) < 0.0
+            or line not in self._moyee_get_sub_lines()
+        ):
             raise UserError(_("This line cannot be edited."))
 
         template = self.env["product.template"].sudo().browse(int(template_id)).exists()
         if not template:
             raise ValidationError(_("Invalid coffee type selected."))
-        if template not in self._moyee_portal_allowed_products().mapped("product_tmpl_id"):
+        allowed_products = self._moyee_portal_allowed_products()
+        if template not in allowed_products.mapped("product_tmpl_id"):
             raise AccessError(_("This coffee cannot be selected for your subscription."))
 
-        variants = self.env["product.product"].sudo().search([
-            ("product_tmpl_id", "=", template.id),
-            ("sale_ok", "=", True),
-        ])
+        variants = allowed_products.filtered(lambda p: p.product_tmpl_id.id == template.id)
+        if not variants:
+            variants = self.env["product.product"].sudo().search([
+                ("product_tmpl_id", "=", template.id),
+                ("sale_ok", "=", True),
+            ])
 
         if not weight and variants:
             _, t_weight = self.moyee_extract_product_metadata(variants[0])
@@ -1704,6 +1730,8 @@ class SaleOrder(models.Model):
             raise ValidationError(
                 _("The selected combination of %s (%s, %s) is not available.") % (template.name, grind, weight)
             )
+        if target_product not in allowed_products:
+            raise AccessError(_("This product variant cannot be selected for your subscription."))
 
         new_qty = None
         if qty not in (None, ""):
@@ -1711,7 +1739,7 @@ class SaleOrder(models.Model):
 
         old_product = line.product_id
         if old_product.id != target_product.id:
-            # Check if target product is already on another subscription line (to merge)
+            # Check if target product is already on another active subscription line (to merge)
             existing_line = self.order_line.filtered(
                 lambda l: (not l.display_type) and l.product_id.id == target_product.id and not l.x_moyee_is_removed and l.id != line.id
             )
@@ -1722,12 +1750,49 @@ class SaleOrder(models.Model):
                 if merged_qty > self._MOYEE_PORTAL_MAX_QTY:
                     raise ValidationError(_("Quantity cannot exceed %s.") % self._MOYEE_PORTAL_MAX_QTY)
                 self._moyee_set_line_qty(existing_line_sudo, merged_qty)
-                line.sudo().write(line._moyee_soft_remove_vals(
+                line.sudo().with_context(moyee_skip_force_zero=True).write(line._moyee_soft_remove_vals(
                     portal_user.id, reason=_("Merged into another line via portal edit.")
                 ))
                 line.sudo()._moyee_force_zero_qty()
                 self._moyee_recompute_line_price(existing_line_sudo)
                 self._moyee_launch_stock_rule(existing_line_sudo)
+            elif float(line.qty_delivered or 0.0) > 0.0 or float(line.qty_invoiced or 0.0) > 0.0:
+                # Never overwrite product_id on a line with historical deliveries/invoices;
+                # soft-remove the old line cleanly and create/reactivate a line for the new product.
+                target_qty = new_qty if new_qty is not None else (float(line.product_uom_qty or 0.0) or 1.0)
+                line.sudo().with_context(moyee_skip_force_zero=True).write(line._moyee_soft_remove_vals(
+                    portal_user.id, reason=_("Switched to %s via portal.") % target_product.display_name
+                ))
+                line.sudo()._moyee_force_zero_qty()
+                removed_match = self.order_line.filtered(
+                    lambda l: (not l.display_type) and l.product_id.id == target_product.id and l.x_moyee_is_removed and l.id != line.id
+                )
+                if removed_match:
+                    reactivated = removed_match[:1].sudo()
+                    reactivated.write({
+                        "x_moyee_is_removed": False,
+                        "x_moyee_removed_on": False,
+                        "x_moyee_removed_by": False,
+                        "x_moyee_remove_reason": False,
+                    })
+                    self._moyee_set_line_qty(reactivated, target_qty)
+                    self._moyee_recompute_line_price(reactivated)
+                    self._moyee_launch_stock_rule(reactivated)
+                else:
+                    vals = {
+                        "order_id": self.id,
+                        "product_id": target_product.id,
+                        "product_uom_qty": target_qty,
+                        "name": target_product.with_context(display_default_code=False).display_name or target_product.display_name,
+                        "product_uom": target_product.uom_id.id,
+                    }
+                    for fname in ("temporal_type", "pricing_id", "pricing_template_id", "billing_cycle"):
+                        if fname in line._fields:
+                            val = line[fname]
+                            vals[fname] = val.id if hasattr(val, "id") else val
+                    created_line = self.env["sale.order.line"].sudo().create(vals)
+                    self._moyee_recompute_line_price(created_line)
+                    self._moyee_launch_stock_rule(created_line)
             else:
                 line_sudo = line.sudo()
                 # Pending deliveries were created for the OLD product: cancel them
@@ -1776,17 +1841,24 @@ class SaleOrder(models.Model):
     # ============================================================
     # Tracking Link Resolver (Monta Integration Safe)
     # ============================================================
+    def _moyee_get_latest_pickings(self):
+        self.ensure_one()
+        if "picking_ids" not in self._fields:
+            return self.env["stock.picking"] if "stock.picking" in self.env else []
+        pickings = self.picking_ids.filtered(lambda p: p.state != "cancel")
+        return pickings.sorted(
+            key=lambda p: (p.date_done or p.scheduled_date or p.create_date, p.id),
+            reverse=True,
+        )
+
     def _moyee_get_tracking_url(self):
         self.ensure_one()
-        # 1. Look at associated pickings (standard delivery carrier setups + custom Monta fields)
-        if "picking_ids" in self._fields:
-            for picking in self.picking_ids:
-                # Prioritize Monta Odoo Integration custom field: monta_track_trace
-                if "monta_track_trace" in picking._fields and picking.monta_track_trace:
-                    return picking.monta_track_trace
-                # Fallback to standard Odoo delivery carrier tracking URL
-                if "carrier_tracking_url" in picking._fields and picking.carrier_tracking_url:
-                    return picking.carrier_tracking_url
+        # 1. Look at associated pickings (newest first)
+        for picking in self._moyee_get_latest_pickings():
+            if "monta_track_trace" in picking._fields and picking.monta_track_trace:
+                return picking.monta_track_trace
+            if "carrier_tracking_url" in picking._fields and picking.carrier_tracking_url:
+                return picking.carrier_tracking_url
         # 2. Look at custom database fields on sale.order itself
         for fname in ("postnl_track_trace_url", "x_monta_tracking_url", "x_tracking_url", "x_track_trace", "carrier_tracking_url", "monta_track_trace"):
             if fname in self._fields and getattr(self, fname, False):
@@ -1795,11 +1867,10 @@ class SaleOrder(models.Model):
 
     def _moyee_get_tracking_ref(self):
         self.ensure_one()
-        # 1. Look at pickings
-        if "picking_ids" in self._fields:
-            for picking in self.picking_ids:
-                if "carrier_tracking_ref" in picking._fields and picking.carrier_tracking_ref:
-                    return picking.carrier_tracking_ref
+        # 1. Look at pickings (newest first)
+        for picking in self._moyee_get_latest_pickings():
+            if "carrier_tracking_ref" in picking._fields and picking.carrier_tracking_ref:
+                return picking.carrier_tracking_ref
         # 2. Look at custom order fields
         for fname in ("postnl_track_trace_code", "x_tracking_ref", "x_carrier_tracking_ref", "carrier_tracking_ref"):
             if fname in self._fields and getattr(self, fname, False):
@@ -1808,25 +1879,28 @@ class SaleOrder(models.Model):
 
     def _moyee_get_monta_delivery_date(self):
         self.ensure_one()
+
+        def _as_date(val):
+            if not val:
+                return False
+            return val.date() if hasattr(val, "date") else val
+
         # 1. Check custom field on sale.order
         if "monta_delivery_date" in self._fields and self.monta_delivery_date:
-            return self.monta_delivery_date
-        # 2. Check pickings
-        if "picking_ids" in self._fields:
-            for picking in self.picking_ids:
-                if "monta_delivery_date" in picking._fields and picking.monta_delivery_date:
-                    return picking.monta_delivery_date
-                # Fallback to actual done/shipped date if shipped
-                if picking.state == 'done' and picking.date_done:
-                    return picking.date_done.date()
-                # Fallback to scheduled date if not shipped yet
-                if picking.state not in ('done', 'cancel') and picking.scheduled_date:
-                    return picking.scheduled_date.date()
+            return _as_date(self.monta_delivery_date)
+        # 2. Check pickings (newest first)
+        for picking in self._moyee_get_latest_pickings():
+            if "monta_delivery_date" in picking._fields and picking.monta_delivery_date:
+                return _as_date(picking.monta_delivery_date)
+            if picking.state == 'done' and picking.date_done:
+                return _as_date(picking.date_done)
+            if picking.state not in ('done', 'cancel') and picking.scheduled_date:
+                return _as_date(picking.scheduled_date)
         # 3. Fallback to order standard dates
         if self.commitment_date:
-            return self.commitment_date.date() if hasattr(self.commitment_date, 'date') else self.commitment_date
+            return _as_date(self.commitment_date)
         if self.expected_date:
-            return self.expected_date.date() if hasattr(self.expected_date, 'date') else self.expected_date
+            return _as_date(self.expected_date)
         return False
 
     # ============================================================

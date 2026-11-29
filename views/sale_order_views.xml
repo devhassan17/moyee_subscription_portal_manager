@@ -7,31 +7,19 @@
         <field name="inherit_id" ref="sale.view_order_form"/>
         <field name="arch" type="xml">
 
-            <!-- Helper fields (used by button visibility / tab visibility) -->
+            <!-- Helper field (used by button visibility / tab visibility / JS scoping) -->
             <xpath expr="//sheet" position="inside">
                 <field name="is_subscription_order" invisible="1"/>
-                <!-- This one is optional but harmless; helps JS if you ever read it -->
-                <field name="state" invisible="1"/>
             </xpath>
 
-            <!-- (Best-effort) server-side filter: hide removed/zero lines by default -->
+            <!-- Hide soft-removed subscription lines server-side (x_moyee_is_removed is always False on regular orders) -->
             <xpath expr="//field[@name='order_line']" position="attributes">
-                <attribute name="domain">
-                    ['|',
-                        ('display_type', '!=', False),
-                        '&amp;',
-                            ('x_moyee_is_removed', '=', False),
-                            ('product_uom_qty', '&gt;', 0)
-                    ]
-                </attribute>
+                <attribute name="domain">['|', ('display_type', '!=', False), ('x_moyee_is_removed', '=', False)]</attribute>
             </xpath>
 
-            <!-- Ensure fields are loaded in the embedded list/tree for JS + invisible conditions -->
+            <!-- Ensure x_moyee_is_removed is loaded for invisible conditions without breaking Odoo 18 list column widths -->
             <xpath expr="//field[@name='order_line']/*[self::tree or self::list]" position="inside">
-                <field name="display_type" invisible="1"/>
-                <field name="x_moyee_is_removed" readonly="1"/>
-                <!-- IMPORTANT: make sure qty is always present in the record data for JS hiding -->
-                <field name="product_uom_qty" invisible="1"/>
+                <field name="x_moyee_is_removed" readonly="1" column_invisible="1"/>
             </xpath>
 
             <!-- Remove button visible to ALL INTERNAL USERS -->
@@ -63,11 +51,11 @@
 
                     <!-- IMPORTANT: No custom tree here (avoids Odoo 18 validation bug) -->
                     <group string="Removed Lines">
-                        <field name="moyee_removed_line_ids" nolabel="1" readonly="1"/>
+                        <field name="moyee_removed_line_ids" nolabel="1" colspan="2" readonly="1"/>
                     </group>
 
                     <group string="Change History">
-                        <field name="moyee_change_log_ids" nolabel="1" readonly="1"/>
+                        <field name="moyee_change_log_ids" nolabel="1" colspan="2" readonly="1"/>
                     </group>
 
                 </page>

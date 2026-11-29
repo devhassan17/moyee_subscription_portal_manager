@@ -10,25 +10,11 @@
               inherit_id="sale.sale_order_portal_content"
               name="Moyee Subscription Manage Link">
 
-        <!-- Try preferred table body first -->
         <xpath expr="//tbody[@id='sale_info_table']" position="inside">
             <tr t-if="sale_order and sale_order.is_subscription_order">
                 <th class="ps-0 pb-0">Subscription:</th>
                 <td class="w-100 pb-0 text-wrap">
-                    <a href="/my/home"
-                       class="btn btn-sm btn-outline-primary">
-                        Manage Subscription
-                    </a>
-                </td>
-            </tr>
-        </xpath>
-
-        <!-- Fallback if theme/build changed table id -->
-        <xpath expr="//table[hasclass('table')][1]//tbody" position="inside">
-            <tr t-if="sale_order and sale_order.is_subscription_order">
-                <th class="ps-0 pb-0">Subscription:</th>
-                <td class="w-100 pb-0 text-wrap">
-                    <a href="/my/home"
+                    <a t-att-href="('/my/subscriptions/%s/moyee/manage?access_token=%s' % (sale_order.id, sale_order.access_token)) if request.env.user._is_public() and sale_order.access_token else ('/my/home?sub_id=%s' % sale_order.id)"
                        class="btn btn-sm btn-outline-primary">
                         Manage Subscription
                     </a>
@@ -51,7 +37,7 @@
                         <li class="breadcrumb-item"><a href="/my/home">Home</a></li>
                         <li class="breadcrumb-item"><a href="/my/subscriptions">Subscriptions</a></li>
                         <li class="breadcrumb-item">
-                            <a t-attf-href="/my/subscriptions/{{ order.id }}">
+                            <a t-att-href="order.get_portal_url()">
                                 <t t-esc="order.name"/>
                             </a>
                         </li>
@@ -60,7 +46,7 @@
                 </div>
             </div>
 
-            <div class="container o_portal_wrap my-4">
+            <div class="container o_portal_wrap my-4 moyee-subscription-manage-page">
 
                 <!-- Alerts -->
                 <t t-if="moyee_error">
@@ -87,7 +73,7 @@
                         </div>
                     </div>
                     <div class="d-flex gap-2">
-                        <a class="btn btn-light" t-attf-href="/my/subscriptions/{{ order.id }}">
+                        <a class="btn btn-light" t-att-href="order.get_portal_url()">
                             Back to Subscription
                         </a>
                     </div>
@@ -178,7 +164,8 @@
                                                 <form t-attf-action="/my/subscriptions/{{ order.id }}/pause" method="post" class="d-inline mb-0">
                                                     <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
                                                     <input type="hidden" name="access_token" t-att-value="access_token" t-if="access_token"/>
-                                                    <button class="btn btn-warning moyee-btn-pause" type="submit">Pause</button>
+                                                    <button class="btn btn-warning moyee-btn-pause" type="submit"
+                                                            onclick="return confirm('Are you sure you want to pause this subscription?');">Pause</button>
                                                 </form>
                                             </t>
 
@@ -219,16 +206,20 @@
                         </t>
 
                         <t t-else="">
+                            <t t-set="can_remove_manage_line" t-value="len(order._moyee_get_sub_lines()) &gt; 1"/>
                             <div class="d-flex flex-column gap-3">
                                 <t t-foreach="visible_lines" t-as="line">
                                     <t t-if="not line.display_type">
-                                        <!-- Skip delivery products entirely -->
-                                        <t t-if="not line._moyee_is_delivery_line()">
+                                        <!-- Skip delivery and discount products -->
+                                        <t t-set="mlname" t-value="(line.product_id and line.product_id.name or line.name or '').lower()"/>
+                                        <t t-set="is_disc_line" t-value="line.price_total &lt; 0 or line.price_subtotal &lt; 0 or 'discount' in mlname or 'promo' in mlname or 'coupon' in mlname"/>
+                                        <t t-if="not line._moyee_is_delivery_line() and not is_disc_line">
                                             <div class="moyee-product-row">
 
                                                 <!-- Image -->
                                                 <div class="moyee-product-img">
-                                                    <img t-att-src="'/web/image/product.product/%s/image_128' % line.product_id.id"
+                                                    <img t-if="line.product_id"
+                                                         t-att-src="'/web/image/product.product/%s/image_128' % line.product_id.id"
                                                          alt="Product"
                                                          class="img-fluid rounded"/>
                                                 </div>
@@ -264,7 +255,7 @@
                                                 <!-- Remove -->
                                                 <div class="moyee-actions">
                                                     <label class="form-label moyee-label d-none d-md-block">&#160;</label>
-                                                    <t t-if="len(order._moyee_get_sub_lines()) &gt; 1">
+                                                    <t t-if="can_remove_manage_line">
                                                         <form t-attf-action="/my/subscriptions/{{ order.id }}/line/{{ line.id }}/remove"
                                                               method="post" class="d-inline">
                                                             <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
@@ -739,7 +730,7 @@
                                                 </t>
                                             </t>
                                             <t t-else="">
-                                                <option value="I have wayy to much coffee">I have wayy to much coffee</option>
+                                                <option value="I have way too much coffee">I have way too much coffee</option>
                                                 <option value="My budget says no">My budget says no</option>
                                                 <option value="Too much admin for coffee">Too much admin for coffee</option>
                                                 <option value="Not my cup (anymore)">Not my cup (anymore)</option>

@@ -9,7 +9,10 @@
         <xpath expr="//table[@name='invoice_line_table']//t[@t-foreach='lines']"
                position="attributes">
 
-            <attribute name="t-foreach">lines.filtered(lambda l: l.display_type or not l.sale_line_ids.filtered(lambda sol: sol.x_moyee_is_removed))</attribute>
+            <!-- In Odoo 18, normal product invoice lines have display_type == 'product' (truthy).
+                 Only hide zero-qty/zero-subtotal lines from soft-removed subscription lines so
+                 historical billed invoices always remain legally accurate and match amount_total. -->
+            <attribute name="t-foreach">lines.filtered(lambda l: l.display_type != 'product' or not (float(l.quantity or 0.0) == 0.0 and float(l.price_subtotal or 0.0) == 0.0 and l.sale_line_ids.filtered(lambda sol: sol.x_moyee_is_removed)))</attribute>
 
         </xpath>
 

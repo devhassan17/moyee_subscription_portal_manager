@@ -18,19 +18,25 @@
     <template id="moyee_frontend_tracking_scripts" inherit_id="web.frontend_layout" name="Moyee Frontend Tracking &amp; Data Layer Scripts">
         <!-- ══ Header Code Injection: Appends into <head> ══ -->
         <xpath expr="//head" position="inside">
-            <t t-set="_moyee_active_company" t-value="res_company or (request and request.env and request.env.company)"/>
-            <t t-if="_moyee_active_company and 'moyee_enable_frontend_scripts' in _moyee_active_company and _moyee_active_company.moyee_enable_frontend_scripts and 'moyee_frontend_header_code' in _moyee_active_company and _moyee_active_company.moyee_frontend_header_code">
-                <!-- Moyee Frontend Header Code / DataLayer -->
-                <t t-out="_moyee_active_company.moyee_frontend_header_code"/>
+            <t t-set="_moyee_active_company" t-value="(res_company or (request and request.env and request.env.company)).sudo() if (res_company or (request and request.env and request.env.company)) else False"/>
+            <t t-if="_moyee_active_company and 'moyee_enable_frontend_scripts' in _moyee_active_company._fields and _moyee_active_company.moyee_enable_frontend_scripts">
+                <t t-set="_moyee_hdr_code" t-value="_moyee_active_company.get_moyee_frontend_header_code()"/>
+                <t t-if="_moyee_hdr_code">
+                    <!-- Moyee Frontend Header Code / DataLayer -->
+                    <t t-out="_moyee_hdr_code"/>
+                </t>
             </t>
         </xpath>
 
         <!-- ══ Body Code Injection: Appends directly inside <body> before #wrapwrap ══ -->
         <xpath expr="//div[@id='wrapwrap']" position="before">
-            <t t-set="_moyee_active_company" t-value="res_company or (request and request.env and request.env.company)"/>
-            <t t-if="_moyee_active_company and 'moyee_enable_frontend_scripts' in _moyee_active_company and _moyee_active_company.moyee_enable_frontend_scripts and 'moyee_frontend_body_code' in _moyee_active_company and _moyee_active_company.moyee_frontend_body_code">
-                <!-- Moyee Frontend Body Code / Noscript -->
-                <t t-out="_moyee_active_company.moyee_frontend_body_code"/>
+            <t t-set="_moyee_active_company" t-value="(res_company or (request and request.env and request.env.company)).sudo() if (res_company or (request and request.env and request.env.company)) else False"/>
+            <t t-if="_moyee_active_company and 'moyee_enable_frontend_scripts' in _moyee_active_company._fields and _moyee_active_company.moyee_enable_frontend_scripts">
+                <t t-set="_moyee_bdy_code" t-value="_moyee_active_company.get_moyee_frontend_body_code()"/>
+                <t t-if="_moyee_bdy_code">
+                    <!-- Moyee Frontend Body Code / Noscript -->
+                    <t t-out="_moyee_bdy_code"/>
+                </t>
             </t>
         </xpath>
     </template>

@@ -14,10 +14,18 @@
 
   window.MoyeeFrontendCustomLoaded = true;
 
+  function onReady(fn) {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", fn);
+    } else {
+      fn();
+    }
+  }
+
   /* ============================================================
    * 1. HOMEPAGE HELPER & TIMELINE SCROLLER
    * ============================================================ */
-  document.addEventListener("DOMContentLoaded", function () {
+  onReady(function () {
     if (window.location.pathname === "/") {
       document.body.classList.add("home-page");
     }
@@ -43,9 +51,12 @@
   });
 
   /* ============================================================
-   * 2. CHATTER & COMMUNICATION HIDE HELPERS
+   * 2. CHATTER & COMMUNICATION HIDE HELPERS (SUBSCRIPTIONS ONLY)
    * ============================================================ */
-  document.addEventListener("DOMContentLoaded", function () {
+  onReady(function () {
+    if (!location.pathname.includes("/my/subscriptions") && !location.pathname.includes("/my/subscription")) {
+      return;
+    }
     const saleComm = document.getElementById("sale_order_communication");
     if (saleComm) {
       saleComm.style.display = "none";
@@ -59,13 +70,14 @@
   /* ============================================================
    * 3. ACTIVE SUBSCRIPTION PAGE HIDERS (/my/subscriptions)
    * ============================================================ */
-  document.addEventListener("DOMContentLoaded", function () {
+  onReady(function () {
     if (!location.pathname.includes("/my/subscriptions")) return;
 
     const ACTIVE_STATUS = ["in progress", "in behandeling"];
 
     function isActiveSubscription() {
-      const text = (document.body.innerText || "").toLowerCase();
+      const statusScope = document.querySelector("#sale_info_table, .o_portal_sale_sidebar, #quote_content") || document.body;
+      const text = (statusScope.textContent || "").toLowerCase();
       return ACTIVE_STATUS.some(word => text.includes(word));
     }
 
@@ -102,11 +114,18 @@
     }
 
     hideBlocks();
-    setTimeout(hideBlocks, 500);
-    setTimeout(hideBlocks, 1500);
-
-    const observer = new MutationObserver(hideBlocks);
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    let timer = null;
+    const debouncedHide = function () {
+      clearTimeout(timer);
+      timer = setTimeout(hideBlocks, 200);
+    };
+    const root = document.getElementById("wrapwrap") || document.body;
+    if (root) {
+      const observer = new MutationObserver(debouncedHide);
+      observer.observe(root, { childList: true, subtree: true });
+      // Auto-disconnect after initial dynamic widgets settle
+      setTimeout(function () { observer.disconnect(); }, 5000);
+    }
   });
 
   /* ============================================================
@@ -255,7 +274,8 @@
         if (!nodes.length) continue;
         for (var i = 0; i < nodes.length; i++) {
           var n = nodes[i];
-          var t = (n.tagName === "INPUT") ? (n.closest("label") || doc.querySelector('label[for="' + n.id + '"]') || n.parentNode)?.innerText : n.innerText;
+          var labelByFor = n.id ? doc.querySelector('label[for="' + (window.CSS && CSS.escape ? CSS.escape(n.id) : n.id) + '"]') : null;
+          var t = (n.tagName === "INPUT") ? (n.closest("label") || labelByFor || n.parentNode)?.innerText : n.innerText;
           t = (t || "").replace(/\s+/g, " ").trim();
           if (t && texts.indexOf(t) === -1) texts.push(t);
         }
@@ -371,11 +391,11 @@
       box.setAttribute("data-key", key);
       box.innerHTML =
         '<div class="mm-hero"><img src="' + match.img + '" alt="' + esc(match.name) + '"><div>' +
-          '<p class="mm-eyebrow">Jouw match</p>' +
-          '<h3>' + esc(match.name) + '</h3>' +
-          '<p class="mm-notes">' + esc(match.notes) + '</p>' +
-          '<div>' + heroBars(match.taste) + '</div>' +
-          '<a class="mm-cta" href="' + match.url + '">Bekijk deze koffie</a>' +
+        '<p class="mm-eyebrow">Jouw match</p>' +
+        '<h3>' + esc(match.name) + '</h3>' +
+        '<p class="mm-notes">' + esc(match.notes) + '</p>' +
+        '<div>' + heroBars(match.taste) + '</div>' +
+        '<a class="mm-cta" href="' + match.url + '">Bekijk deze koffie</a>' +
         '</div></div>' +
         (others.length ? '<p class="mm-rest-title">Ook iets voor jou</p><div class="mm-rest">' + others.map(function (c) {
           return '<div class="mm-card"><img src="' + c.img + '" alt="' + esc(c.name) + '"><p class="mm-name">' + esc(c.name) + '</p><div>' + miniBars(c.taste, match.taste) + '</div><a href="' + c.url + '">Bekijk</a></div>';
@@ -409,24 +429,30 @@
       var isQuiz = surveyToken === QUIZ_TOKEN || pageTxt.indexOf(QUIZ_TITLE.toUpperCase()) !== -1 || location.pathname.indexOf(QUIZ_TOKEN) !== -1;
       if (!isQuiz) return;
 
-      try { renderQuiz(finished, FALLBACK, TIEBREAK); } catch (e) {}
+      try { renderQuiz(finished, FALLBACK, TIEBREAK); } catch (e) { }
 
       if (!token || !surveyToken) return;
 
       window.__moyeeFetching = true;
       var url = "/survey/print/" + surveyToken + "?answer_token=" + token + "&review=True";
       fetch(url, { credentials: "same-origin" })
-        .then(function (r) { return r.text(); })
+        .then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.text();
+        })
         .then(function (html) {
           var doc = new DOMParser().parseFromString(html, "text/html");
           var res = extractAnswers(doc);
           if (!res.texts.length) return;
           var ranked = rankCoffees(res.keys);
           renderQuiz(finished, ranked[0], ranked);
+        })
+        .catch(function () {
+          window.__moyeeFetching = false;
         });
     }
 
-    document.addEventListener("DOMContentLoaded", bootQuiz);
+    onReady(bootQuiz);
     setTimeout(bootQuiz, 1000);
   })();
 

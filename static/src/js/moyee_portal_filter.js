@@ -3,13 +3,12 @@
 import publicWidget from "@web/legacy/js/public/public_widget";
 
 publicWidget.registry.MoyeeProductFilter = publicWidget.Widget.extend({
-    selector: ".moyee-account-page",
+    selector: ".moyee-account-page, .moyee-subscription-manage-page",
     events: {
         'change .moyee-filter-check': '_onFilterChange',
         'click #clearMoyeeFilters': '_onClearFilters',
         'change #moyeeSameAsShipping': '_onSameAsShipping',
         'input [name^="ship_"], select[name^="ship_"]': '_onShipAddressChange',
-        'click input[type="date"]': '_onDateInputClick',
     },
 
     /**
@@ -67,8 +66,14 @@ publicWidget.registry.MoyeeProductFilter = publicWidget.Widget.extend({
         if (checked) {
             this._copyShippingToInvoice();
 
-            // Collapse the invoice section & update button styling
-            $invSection.collapse("hide");
+            // Collapse the invoice section (Bootstrap 5 native API with jQuery fallback)
+            if ($invSection.length) {
+                if (window.bootstrap && window.bootstrap.Collapse) {
+                    window.bootstrap.Collapse.getOrCreateInstance($invSection[0], { toggle: false }).hide();
+                } else if (typeof $invSection.collapse === "function") {
+                    $invSection.collapse("hide");
+                }
+            }
             $invToggleBtn.text("Invoice address = Shipping address ✓").addClass("btn-success").removeClass("btn-light");
         } else {
             // Re-enable and show invoice fields
@@ -80,7 +85,7 @@ publicWidget.registry.MoyeeProductFilter = publicWidget.Widget.extend({
     // Private
     // --------------------------------------------------------------------------
 
-    _copyShippingToInvoice: function() {
+    _copyShippingToInvoice: function () {
         const fieldMap = {
             'ship_name': 'inv_name',
             'ship_phone': 'inv_phone',
@@ -98,10 +103,10 @@ publicWidget.registry.MoyeeProductFilter = publicWidget.Widget.extend({
     },
 
     _applyFilters: function () {
-        const activeGrinds = this.$(".moyee-filter-check[id^='grind']:checked").map(function() { return $(this).val(); }).get();
-        const activeWeights = this.$(".moyee-filter-check[id^='weight']:checked").map(function() { return $(this).val(); }).get();
-        const activeBolds = this.$(".moyee-filter-check[id^='bold']:checked").map(function() { return $(this).val(); }).get();
-        const activeFruities = this.$(".moyee-filter-check[id^='char']:checked").map(function() { return $(this).val(); }).get();
+        const activeGrinds = this.$(".moyee-filter-check[id^='grind']:checked").map(function () { return $(this).val(); }).get();
+        const activeWeights = this.$(".moyee-filter-check[id^='weight']:checked").map(function () { return $(this).val(); }).get();
+        const activeBolds = this.$(".moyee-filter-check[id^='bold']:checked").map(function () { return $(this).val(); }).get();
+        const activeFruities = this.$(".moyee-filter-check[id^='char']:checked").map(function () { return $(this).val(); }).get();
 
         // Refresh card references
         this.$otherCards = this.$("#moyeeProductSlider .js_moyee_product_card");
@@ -212,26 +217,6 @@ publicWidget.registry.MoyeeProductFilter = publicWidget.Widget.extend({
         setOptionDisabled("#weight250g", disableBeansWeights);
         setOptionDisabled("#weight25caps", disableCapsuleWeight);
     },
-
-    _onDateInputClick: function (ev) {
-        if (typeof ev.currentTarget.showPicker === 'function') {
-            try {
-                ev.currentTarget.showPicker();
-            } catch (err) {
-                console.warn("showPicker is not supported or failed:", err);
-            }
-        }
-    },
-});
-
-publicWidget.registry.MoyeeSubscriptionBreadcrumbFix = publicWidget.Widget.extend({
-    selector: "#wrapwrap",
-    start: function () {
-        if (this.$("a[href*='/moyee/manage']").length > 0) {
-            this.$("ol.breadcrumb").closest('nav, .o_portal_submenu, .portal-breadcrumbs').hide();
-        }
-        return this._super.apply(this, arguments);
-    }
 });
 
 export default publicWidget.registry.MoyeeProductFilter;

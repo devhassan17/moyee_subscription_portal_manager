@@ -4,4 +4,23 @@
         <field name="category_id" ref="base.module_category_sales"/>
         <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
     </record>
+
+    <!-- Multi-company isolation rules -->
+    <record id="rule_moyee_subscription_change_log_company" model="ir.rule">
+        <field name="name">Moyee Subscription Change Log: multi-company</field>
+        <field name="model_id" ref="model_moyee_subscription_change_log"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+
+    <record id="rule_moyee_portal_faq_company" model="ir.rule">
+        <field name="name">Moyee Portal FAQ: multi-company</field>
+        <field name="model_id" ref="model_moyee_portal_faq"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+
+    <record id="rule_moyee_portal_brew_guide_company" model="ir.rule">
+        <field name="name">Moyee Portal Brew Guide: multi-company</field>
+        <field name="model_id" ref="model_moyee_portal_brew_guide"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
 </odoo>

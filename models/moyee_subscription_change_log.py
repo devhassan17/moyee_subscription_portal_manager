@@ -4,6 +4,7 @@ import re
 from datetime import timedelta
 
 from odoo import _, api, fields, models
+from odoo.exceptions import AccessError
 
 _logger = logging.getLogger(__name__)
 
@@ -182,13 +183,16 @@ class MoyeeSubscriptionChangeLog(models.Model):
         }
 
     @api.model
-    def _classify_chatter_message(self, msg):
+    def _classify_chatter_message(self, msg, root_partner_id=None):
         """Extract structured change metadata from a historical mail.message on sale.order."""
         body = " ".join(html2plaintext(msg.body or "").split())
         body_low = body.lower()
 
         is_portal = "via portal" in body_low
-        is_bot = bool(msg.author_id and msg.author_id.id == self.env.ref("base.partner_root", raise_if_not_found=False).id)
+        if root_partner_id is None:
+            root_partner = self.env.ref("base.partner_root", raise_if_not_found=False)
+            root_partner_id = root_partner.id if root_partner else False
+        is_bot = bool(msg.author_id and root_partner_id and msg.author_id.id == root_partner_id)
         source = "portal" if is_portal else ("system" if is_bot else "backend")
 
         # 1) Inspect tracking values first (state, next_invoice_date, plan_id)
@@ -248,8 +252,18 @@ class MoyeeSubscriptionChangeLog(models.Model):
     @api.model
     def action_sync_recent_chatter(self, days=30):
         """Idempotently backfill recent subscription changes from mail.message chatter."""
+        if not (
+            self.env.is_superuser()
+            or self.env.user.has_group("moyee_subscription_portal_manager.group_moyee_subscription_manager")
+            or self.env.user.has_group("base.group_system")
+        ):
+            raise AccessError(_("Only Subscription Managers or Administrators can sync historical chatter logs."))
+
         cutoff = fields.Datetime.now() - timedelta(days=int(days or 30))
-        sub_orders = self.env["sale.order"].sudo().search([("is_subscription", "=", True)])
+        order_domain = [("is_subscription", "=", True)]
+        if not self.env.is_superuser() and self.env.companies:
+            order_domain.append(("company_id", "in", self.env.companies.ids))
+        sub_orders = self.env["sale.order"].sudo().search(order_domain)
         if not sub_orders:
             return {
                 "type": "ir.actions.client",
@@ -262,9 +276,17 @@ class MoyeeSubscriptionChangeLog(models.Model):
                 },
             }
 
-        existing_msg_ids = set(
-            self.sudo().search([("mail_message_id", "!=", False)]).mapped("mail_message_id").ids
-        )
+        existing_logs = self.sudo().search([
+            ("order_id", "in", sub_orders.ids),
+            ("change_date", ">=", cutoff - timedelta(minutes=5)),
+        ])
+        existing_msg_ids = set(existing_logs.filtered("mail_message_id").mapped("mail_message_id").ids)
+        # Also deduplicate against live-logged events (which don't have mail_message_id)
+        live_keys = {
+            (lg.order_id.id, lg.change_type, lg.change_date.replace(second=0, microsecond=0))
+            for lg in existing_logs if lg.change_date and not lg.mail_message_id
+        }
+
         messages = self.env["mail.message"].sudo().search(
             [
                 ("model", "=", "sale.order"),
@@ -276,21 +298,26 @@ class MoyeeSubscriptionChangeLog(models.Model):
             limit=5000,
         )
 
+        root_partner = self.env.ref("base.partner_root", raise_if_not_found=False)
+        root_partner_id = root_partner.id if root_partner else False
+
         orders_by_id = {o.id: o for o in sub_orders}
         Users = self.env["res.users"].sudo()
         partner_to_uid = {}
+        vals_list = []
 
-        created = 0
         for msg in messages:
             if msg.id in existing_msg_ids:
                 continue
             order = orders_by_id.get(msg.res_id)
             if not order:
                 continue
-            parsed = self._classify_chatter_message(msg)
+            parsed = self._classify_chatter_message(msg, root_partner_id=root_partner_id)
             if not parsed:
                 continue
             ctype, source, fname, old_v, new_v, summary, details = parsed
+            if msg.date and (order.id, ctype, msg.date.replace(second=0, microsecond=0)) in live_keys:
+                continue
             uid = False
             if msg.author_id:
                 pid = msg.author_id.id
@@ -298,20 +325,26 @@ class MoyeeSubscriptionChangeLog(models.Model):
                     u = Users.with_context(active_test=False).search([("partner_id", "=", pid)], limit=1)
                     partner_to_uid[pid] = u.id if u else False
                 uid = partner_to_uid[pid]
-            self.log_change(
-                order,
-                ctype,
-                summary,
-                source=source,
-                changed_by_id=uid or self.env.user.id,
-                field_name=fname,
-                old_value=old_v,
-                new_value=new_v,
-                details=details,
-                change_date=msg.date,
-                mail_message_id=msg.id,
-            )
-            created += 1
+            sub_state = getattr(order, "subscription_state", False) or getattr(order, "subscription_status", False) or order.state
+            vals_list.append({
+                "change_date": msg.date or fields.Datetime.now(),
+                "order_id": order.id,
+                "subscription_state": str(sub_state) if sub_state else False,
+                "change_type": ctype,
+                "source": source,
+                "changed_by_id": uid or self.env.user.id,
+                "field_name": fname or False,
+                "old_value": str(old_v) if old_v not in (None, False, "") else False,
+                "new_value": str(new_v) if new_v not in (None, False, "") else False,
+                "summary": str(summary)[:512],
+                "details": str(details) if details else False,
+                "mail_message_id": msg.id,
+            })
+
+        created = 0
+        if vals_list:
+            self.sudo().create(vals_list)
+            created = len(vals_list)
 
         return {
             "type": "ir.actions.client",

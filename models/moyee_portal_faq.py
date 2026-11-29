@@ -11,4 +11,10 @@ class MoyeePortalFaq(models.Model):
     sequence = fields.Integer(string="Sequence", default=10)
     question = fields.Char(string="Question", required=True, translate=True)
     answer = fields.Text(string="Answer", required=True, translate=True)
-    is_active = fields.Boolean(string="Active", default=True)
+    is_active = fields.Boolean(string="Active", default=True, index=True)
+    company_id = fields.Many2one(
+        comodel_name="res.company",
+        string="Company",
+        index=True,
+        help="Leave empty to show this FAQ on all companies' portals.",
+    )

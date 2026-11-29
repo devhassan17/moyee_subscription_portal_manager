@@ -552,30 +552,35 @@
               name="Configuration"
               parent="menu_moyee_portal_root"
               action="action_moyee_portal_settings"
+              groups="base.group_system"
               sequence="10"/>
 
     <menuitem id="menu_moyee_portal_frontend_code"
               name="Frontend Scripts"
               parent="menu_moyee_portal_root"
               action="action_moyee_frontend_code_settings"
+              groups="base.group_system"
               sequence="15"/>
 
     <menuitem id="menu_moyee_portal_faq"
               name="Portal FAQs"
               parent="menu_moyee_portal_root"
               action="action_moyee_portal_faq"
+              groups="moyee_subscription_portal_manager.group_moyee_subscription_manager,base.group_system"
               sequence="20"/>
 
     <menuitem id="menu_moyee_portal_brew_guide"
               name="Portal Brew Guides"
               parent="menu_moyee_portal_root"
               action="action_moyee_portal_brew_guide"
+              groups="moyee_subscription_portal_manager.group_moyee_subscription_manager,base.group_system"
               sequence="30"/>
 
     <menuitem id="menu_moyee_portal_bulk_product"
               name="Bulk Product Manager"
               parent="menu_moyee_portal_root"
               action="action_moyee_subscription_bulk_product_wizard"
+              groups="moyee_subscription_portal_manager.group_moyee_subscription_manager,base.group_system"
               sequence="40"/>
 
 </odoo>

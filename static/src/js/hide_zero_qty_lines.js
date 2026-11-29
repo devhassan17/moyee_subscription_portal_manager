@@ -2,53 +2,29 @@
 
 const HIDE_CLASS = "moyee_hide_line";
 
-function parseQty(td) {
-    if (!td) return NaN;
-    // "0.00", "0.00 €", "0,00"
-    const raw = (td.textContent || "").trim().replace(/\s/g, "").replace(",", ".");
-    const m = raw.match(/-?\d+(\.\d+)?/);
-    return m ? Number(m[0]) : NaN;
-}
-
 function hideRemovedRows(root = document) {
-    if (!root.querySelector('td[name="x_moyee_is_removed"]')) {
+    // Only act inside forms that actually expose the Moyee Subscription Manager tab
+    const form = root.querySelector('.o_form_view [name="moyee_subscription_manager"]');
+    if (!form) {
         return;
     }
-    const rows = root.querySelectorAll("tr.o_data_row");
+    const orderLinesField = root.querySelector('.o_form_view .o_field_widget[name="order_line"]');
+    if (!orderLinesField || !orderLinesField.querySelector('td[name="x_moyee_is_removed"]')) {
+        return;
+    }
+    const rows = orderLinesField.querySelectorAll("tr.o_data_row");
     for (const tr of rows) {
-        const hasQty = tr.querySelector('td[name="product_uom_qty"]');
-        if (!hasQty) continue;
-
         let shouldHide = false;
-
-        // 1. Check if marked as soft-removed (x_moyee_is_removed)
         const removedTd = tr.querySelector('td[name="x_moyee_is_removed"]');
         if (removedTd) {
             const checkbox = removedTd.querySelector('input[type="checkbox"]');
             const isChecked = checkbox ? checkbox.checked : false;
             const valText = (removedTd.textContent || "").trim().toLowerCase();
-            const isTrueText = valText === "true" || valText === "1" || valText === "yes";
-            if (isChecked || isTrueText) {
+            if (isChecked || valText === "true" || valText === "1" || valText === "yes") {
                 shouldHide = true;
             }
         }
-
-        // 2. Check if quantity is 0 or less
-        if (!shouldHide) {
-            const qtyTd = tr.querySelector('td[name="product_uom_qty"]');
-            if (qtyTd) {
-                const qty = parseQty(qtyTd);
-                if (!Number.isNaN(qty) && qty <= 0) {
-                    shouldHide = true;
-                }
-            }
-        }
-
-        if (shouldHide) {
-            tr.classList.add(HIDE_CLASS);
-        } else {
-            tr.classList.remove(HIDE_CLASS);
-        }
+        tr.classList.toggle(HIDE_CLASS, shouldHide);
     }
 }
 
@@ -61,13 +37,13 @@ function debounce(func, wait) {
 }
 
 function start() {
-    // initial
     hideRemovedRows(document);
-
-    // keep applying on list rerenders (debounced for performance)
-    const debouncedHide = debounce(() => hideRemovedRows(document), 100);
-    const obs = new MutationObserver(debouncedHide);
-    obs.observe(document.body, { childList: true, subtree: true });
+    const debouncedHide = debounce(() => hideRemovedRows(document), 250);
+    const target = document.querySelector(".o_action_manager") || document.body;
+    if (target) {
+        const obs = new MutationObserver(debouncedHide);
+        obs.observe(target, { childList: true, subtree: true });
+    }
 }
 
 if (document.readyState === "loading") {

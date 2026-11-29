@@ -7,7 +7,7 @@ import publicWidget from "@web/legacy/js/public/public_widget";
  * Handles FAQ accordion, order/invoice expand, modals, smooth scroll, and TAF.
  */
 publicWidget.registry.MoyeeMyAccountPage = publicWidget.Widget.extend({
-    selector: ".moyee-account-page",
+    selector: ".moyee-account-page, .moyee-subscription-manage-page",
     events: {
         /* FAQ accordion */
         "click .moyee-faq-q": "_onFaqToggle",
@@ -57,17 +57,28 @@ publicWidget.registry.MoyeeMyAccountPage = publicWidget.Widget.extend({
         this._invoicesPage = 1;
         this._pageSize = 10;
 
-        // Exit early if not on a Moyee portal page or modal container
-        if (!this.$(".moyee-portal-container").length && !this.$(".moyee-sub-card").length && !this.$("[data-moyee-modal]").length) {
-            return this._super.apply(this, arguments);
-        }
-
         // Remove "by Post" option from Receive Invoices dropdown safely
         var $postOpt = this.$('select[name="invoice_sending_method"] option[value="post"]');
         if ($postOpt.length) {
             $postOpt.remove();
         }
 
+        // Close any open Moyee modal on Escape key
+        this._onKeyDownBound = (ev) => {
+            if (ev.key === "Escape" && this.$(".moyee-modal-overlay.open").length) {
+                this.$(".moyee-modal-overlay.open").removeClass("open");
+                $("body").css("overflow", "");
+            }
+        };
+        document.addEventListener("keydown", this._onKeyDownBound);
+
+        return this._super.apply(this, arguments);
+    },
+
+    destroy: function () {
+        if (this._onKeyDownBound) {
+            document.removeEventListener("keydown", this._onKeyDownBound);
+        }
         return this._super.apply(this, arguments);
     },
 
@@ -243,10 +254,13 @@ publicWidget.registry.MoyeeMyAccountPage = publicWidget.Widget.extend({
         ev.stopPropagation();
         var modalId = $(ev.currentTarget).data("moyee-modal");
         if (modalId) {
+            var $modal = this.$("#" + modalId);
+            if (!$modal.length) {
+                return;
+            }
             // Close any currently open modals first
             this.$(".moyee-modal-overlay.open").removeClass("open");
 
-            var $modal = this.$("#" + modalId);
             $modal.addClass("open");
             $("body").css("overflow", "hidden");
 
@@ -323,8 +337,12 @@ publicWidget.registry.MoyeeMyAccountPage = publicWidget.Widget.extend({
 
     _initCascadingDropdowns: function ($form) {
         var variantsStr = $form.attr("data-variants");
+        if (!variantsStr) {
+            var sharedEl = document.getElementById("moyee-variant-map-json");
+            variantsStr = sharedEl ? sharedEl.textContent : "";
+        }
         if (!variantsStr) return;
-        
+
         try {
             var variants = JSON.parse(variantsStr);
             // Normalize any 'other' or unknown grinds/weights to defaults on the frontend
@@ -353,7 +371,7 @@ publicWidget.registry.MoyeeMyAccountPage = publicWidget.Widget.extend({
     _onGrindChange: function (ev) {
         var $form = $(ev.currentTarget).closest(".js_moyee_edit_line_form");
         var grind = $(ev.currentTarget).val();
-        
+
         this._updateCoffeeTypes($form, grind);
         this._updateWeights($form, grind, $form.find("select[name='coffee_type']").val());
     },
@@ -362,7 +380,7 @@ publicWidget.registry.MoyeeMyAccountPage = publicWidget.Widget.extend({
         var $form = $(ev.currentTarget).closest(".js_moyee_edit_line_form");
         var grind = $form.find("select[name='grind']").val();
         var coffeeType = $(ev.currentTarget).val();
-        
+
         this._updateWeights($form, grind, coffeeType);
     },
 
@@ -449,9 +467,9 @@ publicWidget.registry.MoyeeMyAccountPage = publicWidget.Widget.extend({
     _onTrackLinkClick: function (ev) {
         ev.preventDefault();
         ev.stopPropagation();
-        var url = $(ev.currentTarget).data("url");
-        if (url) {
-            window.open(url, '_blank');
+        var url = String($(ev.currentTarget).data("url") || "").trim();
+        if (url && /^https?:\/\//i.test(url)) {
+            window.open(url, "_blank", "noopener,noreferrer");
         }
     },
 });

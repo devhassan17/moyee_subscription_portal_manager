@@ -72,10 +72,11 @@
                             </tr>
                         </thead>
                         <tbody>
+                            <t t-set="can_remove_line" t-value="len(active_subscription._moyee_get_sub_lines()) &gt; 1"/>
                             <t t-foreach="visible_lines or []" t-as="line">
                                 <t t-if="not line.display_type">
                                     <t t-set="lname_check" t-value="(line.product_id and line.product_id.name or line.name or '').lower()"/>
-                                    <t t-set="clean_name" t-value="((line.product_id.product_tmpl_id.name or line.name or '').replace('(Subscription)', '').replace('(subscription)', '').replace('(SUBSCRIPTION)', '').strip())"/>
+                                    <t t-set="clean_name" t-value="((line.product_id and line.product_id.product_tmpl_id.name or line.name or '').replace('(Subscription)', '').replace('(subscription)', '').replace('(SUBSCRIPTION)', '').strip())"/>
                                     <t t-set="is_delivery_line" t-value="line._moyee_is_delivery_line()"/>
                                     <t t-set="is_discount_line" t-value="line.price_total &lt; 0 or line.price_subtotal &lt; 0 or 'discount' in lname_check or 'promo' in lname_check or 'coupon' in lname_check"/>
 
@@ -113,7 +114,8 @@
                                         <tr class="moyee-abo-prod-row" t-att-style="'opacity: 0.75;' if line.x_moyee_is_removed else None">
                                             <td class="moyee-td-photo">
                                                 <div class="moyee-abo-prod-photo">
-                                                    <img t-att-src="'/web/image/product.product/%s/image_128' % line.product_id.id"
+                                                    <img t-if="line.product_id"
+                                                         t-att-src="'/web/image/product.product/%s/image_128' % line.product_id.id"
                                                          alt="Product"
                                                          loading="lazy"/>
                                                 </div>
@@ -138,7 +140,7 @@
                                                 <t t-esc="line_weight_val"/>
                                             </td>
                                             <td class="moyee-td-price" style="font-weight:700">
-                                                <t t-if="line.discount &gt; 0">
+                                                <t t-if="line.discount &gt; 0 and line.discount &lt; 100">
                                                     <div style="text-decoration: line-through; color: #999; font-size: 12px; font-weight: 500;">
                                                         € <t t-esc="'%.2f' % (line.price_total / (1.0 - line.discount / 100.0))"/>
                                                     </div>
@@ -152,18 +154,16 @@
                                             </td>
                                             <td class="moyee-abo-td-actions" style="width: 80px;">
                                                 <t t-if="not line.x_moyee_is_removed">
-                                                    <t t-set="can_remove_line" t-value="len(active_subscription._moyee_get_sub_lines()) &gt; 1"/>
                                                     <div class="d-flex align-items-center gap-1">
                                                         <a href="#"
                                                            class="moyee-abo-icon-btn"
-                                                           data-moyee-modal="moyee-modal-products-add"
+                                                           t-attf-data-moyee-modal="moyee-modal-line-edit-{{ line.id }}"
                                                            title="Edit"
                                                            style="border: 1px solid var(--moyee-gray-2); border-radius: 6px; width: 32px; height: 32px; display: inline-flex; justify-content: center; align-items: center; text-decoration: none; font-size: 13px; background: #fff;">✏️</a>
                                                         <t t-if="can_remove_line">
                                                             <form t-attf-action="/my/subscriptions/{{ active_subscription.id }}/line/{{ line.id }}/remove"
                                                                   method="post" class="mb-0">
                                                                 <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
-                                                                <input type="hidden" name="access_token" t-att-value="active_subscription.access_token" t-if="active_subscription and active_subscription.access_token"/>
                                                                 <input type="hidden" name="reason" value="Removed by customer"/>
                                                                 <button type="submit"
                                                                         class="moyee-abo-icon-btn moyee-delete"
@@ -324,9 +324,9 @@
                 <t t-if="recent_orders">
                     <div class="moyee-order-list js-moyee-paginated-orders">
                         <t t-foreach="recent_orders" t-as="so">
-                            <a href="#" t-attf-data-moyee-modal="moyee-modal-order-detail-{{ so.id }}"
-                               class="moyee-order-row js-order-item"
-                               t-att-style="'display: none;' if so_index &gt;= 5 else ''">
+                            <div role="button" tabindex="0" t-attf-data-moyee-modal="moyee-modal-order-detail-{{ so.id }}"
+                                 class="moyee-order-row js-order-item"
+                                 t-att-style="'display: none;' if so_index &gt;= 5 else ''">
                                 <div class="moyee-order-info">
                                     <div class="moyee-order-coffee">
                                         <t t-if="so.is_subscription_order">
@@ -379,7 +379,6 @@
                                     <t t-if="not so.is_subscription_order">
                                         <form t-attf-action="/my/orders/{{ so.id }}/reorder" method="post" class="mb-0">
                                             <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
-                                            <input type="hidden" name="access_token" t-att-value="so.access_token" t-if="so.access_token"/>
                                             <button type="submit" class="moyee-btn moyee-btn-primary moyee-reorder-btn" style="padding: 4px 10px; font-size: 11px; border-radius: 6px;">Reorder</button>
                                         </form>
                                     </t>
@@ -392,7 +391,7 @@
                                         </t>
                                     </div>
                                 </div>
-                            </a>
+                            </div>
                         </t>
                     </div>
                     <t t-if="len(recent_orders) &gt; 5">
@@ -672,7 +671,7 @@
                         <span>
                             <t t-esc="len(brew_guides) if brew_guides else '4'"/> methods · updated regularly
                         </span>
-                        <a t-att-href="moyee_config.get('brew_guides_all_url', '/shop')" class="moyee-btn" style="background: #FFC107; color: #1C1C1E !important; border: none; border-radius: 6px; padding: 8px 16px; font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; transition: opacity 0.15s;">
+                        <a t-att-href="(moyee_config or {}).get('brew_guides_all_url', '/shop')" class="moyee-btn" style="background: #FFC107; color: #1C1C1E !important; border: none; border-radius: 6px; padding: 8px 16px; font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; transition: opacity 0.15s;">
                             All Brew Guides →
                         </a>
                     </div>
@@ -685,20 +684,21 @@
          8) Inspire & Tell-a-Friend Sub-template
          ========================================================= -->
     <template id="portal_my_home_moyee_extra" name="Moyee My Account - Inspire &amp; Tell a Friend">
-        <div id="moyee-section-extra" t-if="(not moyee_config or moyee_config.get('show_inspire', True)) or (not moyee_config or moyee_config.get('show_taf', True))">
-            <t t-if="not moyee_config or moyee_config.get('show_inspire', True)">
+        <t t-set="_mc" t-value="moyee_config or {}"/>
+        <div id="moyee-section-extra" t-if="_mc.get('show_inspire', True) or _mc.get('show_taf', True)">
+            <t t-if="_mc.get('show_inspire', True)">
                 <div class="moyee-inspire-section">
-                    <div class="moyee-inspire-eyebrow"><t t-esc="moyee_config.get('inspire_eyebrow', 'Do you know where your coffee comes from?')"/></div>
-                    <div class="moyee-inspire-title"><t t-esc="moyee_config.get('inspire_title', 'Your coffee comes from Ethiopia')"/></div>
+                    <div class="moyee-inspire-eyebrow"><t t-esc="_mc.get('inspire_eyebrow', 'Do you know where your coffee comes from?')"/></div>
+                    <div class="moyee-inspire-title"><t t-esc="_mc.get('inspire_title', 'Your coffee comes from Ethiopia')"/></div>
                     <div class="moyee-inspire-body">
-                        <t t-esc="moyee_config.get('inspire_body', 'Your Moyee coffee comes from small farmers in the Kaffa forest in Ethiopia. They receive a fair price — thanks to you.')"/>
+                        <t t-esc="_mc.get('inspire_body', 'Your Moyee coffee comes from small farmers in the Kaffa forest in Ethiopia. They receive a fair price — thanks to you.')"/>
                     </div>
                     <div class="moyee-inspire-actions">
-                        <a t-att-href="moyee_config.get('inspire_btn1_url', '/radical-impact-coffee')" class="moyee-btn moyee-btn-white">
-                            <t t-esc="moyee_config.get('inspire_btn1_text', 'Read the story')"/>
+                        <a t-att-href="_mc.get('inspire_btn1_url', '/radical-impact-coffee')" class="moyee-btn moyee-btn-white">
+                            <t t-esc="_mc.get('inspire_btn1_text', 'Read the story')"/>
                         </a>
-                        <a t-att-href="moyee_config.get('inspire_btn2_url', '/shop')" class="moyee-btn moyee-btn-outline-white">
-                            <t t-esc="moyee_config.get('inspire_btn2_text', 'Browse our coffee')"/>
+                        <a t-att-href="_mc.get('inspire_btn2_url', '/shop')" class="moyee-btn moyee-btn-outline-white">
+                            <t t-esc="_mc.get('inspire_btn2_text', 'Browse our coffee')"/>
                         </a>
                     </div>
                 </div>
@@ -789,17 +789,18 @@
                         </div>
                     </div>
                 </div>
-                <a href="/shop/category/subscription-3" class="moyee-upsell-cta">GET A SUBSCRIPTION</a>
+                <a t-att-href="(moyee_config or {}).get('upsell_cta_url', '/shop')" class="moyee-upsell-cta">GET A SUBSCRIPTION</a>
             </div>
         </t>
 
         <!-- Support card -->
         <t t-if="not moyee_config or moyee_config.get('show_sidebar_support', True)">
+            <t t-set="_support_email" t-value="(moyee_config or {}).get('support_email', 'hello@moyeecoffee.com')"/>
             <div class="moyee-support-card">
                 <div class="moyee-support-title">Need help?</div>
                 <a href="/contact" class="moyee-support-link">Ask a question</a>
-                <a t-attf-href="mailto:{{ moyee_config.get('support_email', 'hello@moyeecoffee.com') }}" class="moyee-support-link">
-                    <t t-esc="moyee_config.get('support_email', 'hello@moyeecoffee.com')"/>
+                <a t-attf-href="mailto:{{ _support_email }}" class="moyee-support-link">
+                    <t t-esc="_support_email"/>
                 </a>
                 <a href="#" class="moyee-support-link" data-moyee-scroll="moyee-section-faq">View all FAQs</a>
             </div>
@@ -990,7 +991,7 @@
             <div class="moyee-modal-overlay" id="moyee-modal-pause-subscription">
                 <div class="moyee-modal">
                     <div class="moyee-modal-header" style="padding: 24px 24px 0;">
-                        <div class="moyee-modal-title" style="font-size: 22px; font-weight: 800; color: #111;">Subscription pauzeren</div>
+                        <div class="moyee-modal-title" style="font-size: 22px; font-weight: 800; color: #111;">Pause subscription</div>
                         <button class="moyee-modal-close" type="button" style="font-size: 24px;">×</button>
                     </div>
                     <div class="moyee-modal-body" style="padding: 16px 24px 24px;">
@@ -1053,7 +1054,7 @@
                                         </t>
                                     </t>
                                     <t t-else="">
-                                        <option value="I have wayy to much coffee">I have wayy to much coffee</option>
+                                        <option value="I have way too much coffee">I have way too much coffee</option>
                                         <option value="My budget says no">My budget says no</option>
                                         <option value="Too much admin for coffee">Too much admin for coffee</option>
                                         <option value="Not my cup (anymore)">Not my cup (anymore)</option>
@@ -1064,7 +1065,9 @@
                             
                             <div class="moyee-modal-cancel-btn-group">
                                 <button class="moyee-modal-cancel btn moyee-modal-cancel-btn-back" type="button">Cancel</button>
-                                <button class="btn moyee-modal-cancel-btn-pause" type="button" data-moyee-modal="moyee-modal-pause-subscription">Pause</button>
+                                <t t-if="not is_paused">
+                                    <button class="btn moyee-modal-cancel-btn-pause" type="button" data-moyee-modal="moyee-modal-pause-subscription">Pause</button>
+                                </t>
                                 <button class="moyee-modal-save btn btn-danger moyee-modal-cancel-btn-confirm" type="submit">Close Subscription</button>
                             </div>
                         </form>
@@ -1087,6 +1090,7 @@
                             <div class="text-muted">No active product lines.</div>
                         </t>
                         <t t-else="">
+                            <t t-set="can_remove_modal_line" t-value="len(active_subscription._moyee_get_sub_lines()) &gt; 1"/>
                             <div class="d-flex flex-column gap-3">
                                 <t t-foreach="visible_lines" t-as="line">
                                     <t t-if="not line.display_type">
@@ -1097,13 +1101,14 @@
                                                 
                                                 <div class="d-flex align-items-center gap-2" style="flex: 1; min-width: 0;">
                                                     <div class="moyee-abo-prod-photo" style="width: 40px; height: 40px; background: #fff; border: 1px solid var(--moyee-gray-2);">
-                                                        <img t-att-src="'/web/image/product.product/%s/image_128' % line.product_id.id"
+                                                        <img t-if="line.product_id"
+                                                             t-att-src="'/web/image/product.product/%s/image_128' % line.product_id.id"
                                                              alt="Product" loading="lazy"/>
                                                     </div>
                                                     <div class="text-truncate">
-                                                        <div class="fw-bold small text-truncate" t-esc="((line.product_id.with_context(display_default_code=False).display_name or line.name or '').replace('(Subscription)', '').replace('(subscription)', '').replace('(SUBSCRIPTION)', '').strip())"/>
+                                                        <div class="fw-bold small text-truncate" t-esc="((line.product_id and line.product_id.with_context(display_default_code=False).display_name or line.name or '').replace('(Subscription)', '').replace('(subscription)', '').replace('(SUBSCRIPTION)', '').strip())"/>
                                                         <div class="text-muted" style="font-size: 11px;">
-                                                            <t t-if="line.discount &gt; 0">
+                                                            <t t-if="line.discount &gt; 0 and line.discount &lt; 100">
                                                                 <span style="text-decoration: line-through; color: #999; margin-right: 4px;">
                                                                     € <t t-esc="'%.2f' % ((line.price_total / (1.0 - line.discount / 100.0)) / line.product_uom_qty if line.product_uom_qty else line.price_unit)"/>
                                                                 </span>
@@ -1123,7 +1128,6 @@
                                                     <form t-attf-action="/my/subscriptions/{{ active_subscription.id }}/line/{{ line.id }}/update_qty"
                                                           method="post" class="d-flex align-items-center gap-1 mb-0">
                                                         <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
-                                                        <input type="hidden" name="access_token" t-att-value="active_subscription.access_token" t-if="active_subscription and active_subscription.access_token"/>
                                                         <input class="form-control text-center"
                                                                name="qty" type="number" step="1" min="1"
                                                                t-att-value="int(line.product_uom_qty)"
@@ -1137,11 +1141,10 @@
                                                 </div>
                                                 
                                                 <div>
-                                                    <t t-if="len(active_subscription._moyee_get_sub_lines()) &gt; 1">
+                                                    <t t-if="can_remove_modal_line">
                                                         <form t-attf-action="/my/subscriptions/{{ active_subscription.id }}/line/{{ line.id }}/remove"
                                                               method="post" class="mb-0">
                                                             <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
-                                                            <input type="hidden" name="access_token" t-att-value="active_subscription.access_token" t-if="active_subscription and active_subscription.access_token"/>
                                                             <input type="hidden" name="reason" value="Removed by customer"/>
                                                             <button class="btn btn-sm btn-outline-danger"
                                                                     type="submit"
@@ -1283,12 +1286,11 @@
                                          <!-- Products Area -->
                                          <div class="moyee-product-slider" id="moyeeProductSlider">
                                              <t t-foreach="available_products" t-as="p">
-                                                 <t t-set="p_gw" t-value="active_subscription.moyee_extract_product_metadata(p) if active_subscription else ('other', 'other')"/>
-                                                 <t t-set="p_grind" t-value="p_gw[0]"/>
-                                                 <t t-set="p_weight" t-value="p_gw[1]"/>
-                                                 <t t-set="p_bf" t-value="active_subscription.moyee_extract_coffee_characteristics(p) if active_subscription else ('other', 'other')"/>
-                                                 <t t-set="p_bold" t-value="p_bf[0]"/>
-                                                 <t t-set="p_fruity" t-value="p_bf[1]"/>
+                                                 <t t-set="p_meta" t-value="(product_meta_map or {}).get(p.id) or {}"/>
+                                                 <t t-set="p_grind" t-value="p_meta.get('grind', 'other')"/>
+                                                 <t t-set="p_weight" t-value="p_meta.get('weight', 'other')"/>
+                                                 <t t-set="p_bold" t-value="p_meta.get('bold', 'other')"/>
+                                                 <t t-set="p_fruity" t-value="p_meta.get('fruity', 'other')"/>
                                                  <div class="moyee-slider-card js_moyee_product_card" 
                                                       t-att-data-grind="p_grind"
                                                       t-att-data-weight="p_weight" 
@@ -1337,9 +1339,8 @@
             </t>
             
             <!-- 5b) PERSONAL DETAILS EDIT MODAL -->
-            <t t-set="req_path" t-value="(request.httprequest.path or '').lower()"/>
-            <t t-set="is_nl" t-value="moyee_lang == 'nl' or '/nl' in req_path"/>
-            <t t-set="is_de" t-value="moyee_lang == 'de' or '/de' in req_path"/>
+            <t t-set="is_nl" t-value="moyee_lang == 'nl'"/>
+            <t t-set="is_de" t-value="moyee_lang == 'de'"/>
 
             <div class="moyee-modal-overlay" id="moyee-modal-personal-details">
                 <div class="moyee-modal" style="max-width: 600px;">
@@ -1459,7 +1460,11 @@
 
 
 
+            <!-- Shared variant map JSON (emitted once instead of duplicated per line modal) -->
+            <script type="application/json" id="moyee-variant-map-json" t-out="variant_map_json or '[]'"/>
+
             <!-- 6) LINE EDIT MODALS (ONE FOR EACH PRODUCT LINE) -->
+            <t t-set="available_templates" t-value="available_products.mapped('product_tmpl_id') if available_products else False"/>
             <t t-foreach="visible_lines or []" t-as="line">
                 <t t-if="not line.display_type">
                     <t t-set="lname_check" t-value="(line.product_id and line.product_id.name or line.name or '').lower()"/>
@@ -1468,8 +1473,7 @@
                         <t t-set="lname" t-value="lname_check"/>
                         <t t-set="line_grind" t-value="line._moyee_get_portal_grind_value()"/>
                         <t t-set="line_weight" t-value="line._moyee_get_portal_weight_value()"/>
-                        <t t-set="available_templates" t-value="available_products.mapped('product_tmpl_id')"/>
-                        <t t-set="all_templates" t-value="available_templates | line.product_id.product_tmpl_id"/>
+                        <t t-set="all_templates" t-value="(available_templates | line.product_id.product_tmpl_id) if available_templates else line.product_id.product_tmpl_id"/>
 
                         <div class="moyee-modal-overlay" t-attf-id="moyee-modal-line-edit-{{ line.id }}">
                             <div class="moyee-modal" style="max-width: 480px;">
@@ -1479,10 +1483,8 @@
                                 </div>
                                 <div class="moyee-modal-body">
                                     <form t-attf-action="/my/subscriptions/{{ active_subscription.id }}/line/{{ line.id }}/edit_product"
-                                          method="post" class="d-flex flex-column gap-3 js_moyee_edit_line_form"
-                                          t-att-data-variants="variant_map_json">
+                                          method="post" class="d-flex flex-column gap-3 js_moyee_edit_line_form">
                                         <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
-                                        <input type="hidden" name="access_token" t-att-value="active_subscription.access_token" t-if="active_subscription and active_subscription.access_token"/>
 
                                         <!-- 1. TYPE / GRIND -->
                                         <div>
@@ -1594,7 +1596,7 @@
                                     </t>
                                 </div>
                                 <div class="text-muted" style="font-size: 14px; margin-top: 4px; font-weight: 500;">
-                                    <t t-esc="so.name"/> · <t t-esc="'%s %s %s' % (so.date_order.day, so.date_order.strftime('%B'), so.date_order.year)"/>
+                                    <t t-esc="so.name"/><t t-if="so.date_order"> · <t t-esc="'%s %s %s' % (so.date_order.day, so.date_order.strftime('%B'), so.date_order.year)"/></t>
                                 </div>
                             </div>
                             <button class="moyee-modal-close" type="button" style="align-self: flex-start; font-size: 24px;">×</button>
@@ -1648,8 +1650,7 @@
                             <div class="d-flex flex-column mb-3" style="border-top: 1.5px solid #F0F0F0; border-bottom: 1.5px solid #F0F0F0; padding: 12px 0;">
                                 <t t-foreach="so.order_line.filtered(lambda l: not l.x_moyee_is_removed)" t-as="line">
                                     <t t-if="not line.display_type">
-                                        <t t-set="lname" t-value="(line.product_id and line.product_id.name or line.name or '').lower()"/>
-                                        <t t-if="'delivery' not in lname and not ('is_delivery' in line._fields and line.is_delivery)">
+                                        <t t-if="not line._moyee_is_delivery_line()">
                                             <t t-set="l_grind" t-value="line._moyee_get_portal_grind_display()"/>
                                             <t t-set="l_weight" t-value="line._moyee_get_portal_weight_display()"/>
                                             
@@ -1724,6 +1725,7 @@
                             <div class="d-flex flex-column gap-3 mb-4" style="font-size: 14px; border-top: 1.5px solid #F0F0F0; padding-top: 16px;">
                                 <!-- Frequency for Subscriptions -->
                                 <t t-if="so.is_subscription_order">
+                                    <t t-set="_so_plan" t-value="so._moyee_get_current_plan_record()"/>
                                     <div class="d-flex align-items-center justify-content-between">
                                         <span style="color: #666;">
                                             <t t-if="is_de">Häufigkeit</t>
@@ -1731,14 +1733,8 @@
                                             <t t-else="">Frequency</t>
                                         </span>
                                         <span style="font-weight: 700; color: #111;">
-                                            <t t-if="so._moyee_get_current_plan_record()">
-                                                <t t-esc="so._moyee_get_current_plan_record().display_name or so._moyee_get_current_plan_record().name"/>
-                                            </t>
-                                            <t t-else="">
-                                                <t t-if="is_de">Alle 3 Monate</t>
-                                                <t t-elif="is_nl">Elke 3 maanden</t>
-                                                <t t-else="">Every 3 months</t>
-                                            </t>
+                                            <t t-if="_so_plan" t-esc="_so_plan.display_name or _so_plan.name"/>
+                                            <t t-else="">—</t>
                                         </span>
                                     </div>
                                 </t>
@@ -1751,7 +1747,10 @@
                                         <t t-else="">Delivery address</t>
                                     </span>
                                     <span class="text-end" style="font-weight: 700; color: #111; max-width: 250px;">
-                                        <t t-esc="so.partner_shipping_id.street"/>, <t t-esc="so.partner_shipping_id.zip"/> <t t-esc="so.partner_shipping_id.city"/>
+                                        <t t-if="so.partner_shipping_id">
+                                            <t t-esc="', '.join(filter(None, [so.partner_shipping_id.street, ' '.join(filter(None, [so.partner_shipping_id.zip, so.partner_shipping_id.city]))])) or '—'"/>
+                                        </t>
+                                        <t t-else="">—</t>
                                     </span>
                                 </div>
 
@@ -1786,7 +1785,7 @@
                                         <t t-else="">Track &amp; Trace</t>
                                     </span>
                                     <t t-if="tracking_url">
-                                         <a t-att-href="tracking_url" target="_blank" style="font-weight: 700; color: var(--moyee-pink); text-decoration: underline;">
+                                         <a t-att-href="tracking_url" target="_blank" rel="noopener noreferrer" style="font-weight: 700; color: var(--moyee-pink); text-decoration: underline;">
                                              <t t-if="is_de">Sendung verfolgen</t>
                                              <t t-elif="is_nl">Zending volgen</t>
                                              <t t-else="">Track shipment</t>

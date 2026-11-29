@@ -299,7 +299,7 @@ class SaleOrderLine(models.Model):
 
             old_qty = line.product_uom_qty
             vals = line._moyee_soft_remove_vals(self.env.user.id, reason=reason, now=now)
-            line.write(vals)
+            line.with_context(moyee_skip_force_zero=True).write(vals)
             line._moyee_force_zero_qty()
 
             product_label = line.product_id.display_name if line.product_id else (line.name or _("(no product)"))
@@ -374,7 +374,7 @@ class SaleOrderLine(models.Model):
 
             old_qty = line.product_uom_qty
             vals = line._moyee_soft_remove_vals(portal_user.id, reason=reason, now=now)
-            line.sudo().write(vals)
+            line.sudo().with_context(moyee_skip_force_zero=True).write(vals)
             line.sudo()._moyee_force_zero_qty()
 
             product_label = line.product_id.display_name if line.product_id else (line.name or _("(no product)"))
@@ -438,7 +438,7 @@ class SaleOrderLine(models.Model):
             for line in to_soft_remove:
                 old_qty = line.product_uom_qty
                 # write as employee user
-                line.write(
+                line.with_context(moyee_skip_force_zero=True).write(
                     line._moyee_soft_remove_vals(
                         self.env.user.id,
                         reason=line.x_moyee_remove_reason
