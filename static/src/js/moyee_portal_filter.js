@@ -85,7 +85,7 @@ publicWidget.registry.MoyeeProductFilter = publicWidget.Widget.extend({
     // Private
     // --------------------------------------------------------------------------
 
-    _copyShippingToInvoice: function () {
+    _copyShippingToInvoice: function() {
         const fieldMap = {
             'ship_name': 'inv_name',
             'ship_phone': 'inv_phone',
@@ -103,10 +103,10 @@ publicWidget.registry.MoyeeProductFilter = publicWidget.Widget.extend({
     },
 
     _applyFilters: function () {
-        const activeGrinds = this.$(".moyee-filter-check[id^='grind']:checked").map(function () { return $(this).val(); }).get();
-        const activeWeights = this.$(".moyee-filter-check[id^='weight']:checked").map(function () { return $(this).val(); }).get();
-        const activeBolds = this.$(".moyee-filter-check[id^='bold']:checked").map(function () { return $(this).val(); }).get();
-        const activeFruities = this.$(".moyee-filter-check[id^='char']:checked").map(function () { return $(this).val(); }).get();
+        const activeGrinds = this.$(".moyee-filter-check[id^='grind']:checked").map(function() { return $(this).val(); }).get();
+        const activeWeights = this.$(".moyee-filter-check[id^='weight']:checked").map(function() { return $(this).val(); }).get();
+        const activeBolds = this.$(".moyee-filter-check[id^='bold']:checked").map(function() { return $(this).val(); }).get();
+        const activeFruities = this.$(".moyee-filter-check[id^='char']:checked").map(function() { return $(this).val(); }).get();
 
         // Refresh card references
         this.$otherCards = this.$("#moyeeProductSlider .js_moyee_product_card");

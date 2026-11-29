@@ -342,7 +342,7 @@ publicWidget.registry.MoyeeMyAccountPage = publicWidget.Widget.extend({
             variantsStr = sharedEl ? sharedEl.textContent : "";
         }
         if (!variantsStr) return;
-
+        
         try {
             var variants = JSON.parse(variantsStr);
             // Normalize any 'other' or unknown grinds/weights to defaults on the frontend
@@ -371,7 +371,7 @@ publicWidget.registry.MoyeeMyAccountPage = publicWidget.Widget.extend({
     _onGrindChange: function (ev) {
         var $form = $(ev.currentTarget).closest(".js_moyee_edit_line_form");
         var grind = $(ev.currentTarget).val();
-
+        
         this._updateCoffeeTypes($form, grind);
         this._updateWeights($form, grind, $form.find("select[name='coffee_type']").val());
     },
@@ -380,7 +380,7 @@ publicWidget.registry.MoyeeMyAccountPage = publicWidget.Widget.extend({
         var $form = $(ev.currentTarget).closest(".js_moyee_edit_line_form");
         var grind = $form.find("select[name='grind']").val();
         var coffeeType = $(ev.currentTarget).val();
-
+        
         this._updateWeights($form, grind, coffeeType);
     },
 

@@ -391,11 +391,11 @@
       box.setAttribute("data-key", key);
       box.innerHTML =
         '<div class="mm-hero"><img src="' + match.img + '" alt="' + esc(match.name) + '"><div>' +
-        '<p class="mm-eyebrow">Jouw match</p>' +
-        '<h3>' + esc(match.name) + '</h3>' +
-        '<p class="mm-notes">' + esc(match.notes) + '</p>' +
-        '<div>' + heroBars(match.taste) + '</div>' +
-        '<a class="mm-cta" href="' + match.url + '">Bekijk deze koffie</a>' +
+          '<p class="mm-eyebrow">Jouw match</p>' +
+          '<h3>' + esc(match.name) + '</h3>' +
+          '<p class="mm-notes">' + esc(match.notes) + '</p>' +
+          '<div>' + heroBars(match.taste) + '</div>' +
+          '<a class="mm-cta" href="' + match.url + '">Bekijk deze koffie</a>' +
         '</div></div>' +
         (others.length ? '<p class="mm-rest-title">Ook iets voor jou</p><div class="mm-rest">' + others.map(function (c) {
           return '<div class="mm-card"><img src="' + c.img + '" alt="' + esc(c.name) + '"><p class="mm-name">' + esc(c.name) + '</p><div>' + miniBars(c.taste, match.taste) + '</div><a href="' + c.url + '">Bekijk</a></div>';
@@ -429,7 +429,7 @@
       var isQuiz = surveyToken === QUIZ_TOKEN || pageTxt.indexOf(QUIZ_TITLE.toUpperCase()) !== -1 || location.pathname.indexOf(QUIZ_TOKEN) !== -1;
       if (!isQuiz) return;
 
-      try { renderQuiz(finished, FALLBACK, TIEBREAK); } catch (e) { }
+      try { renderQuiz(finished, FALLBACK, TIEBREAK); } catch (e) {}
 
       if (!token || !surveyToken) return;
 
