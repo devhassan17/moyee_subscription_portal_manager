@@ -121,6 +121,7 @@ class SaleOrder(models.Model):
             and l.product_id
             and float(l.product_uom_qty or 0.0) > 0.0
             and not l._moyee_is_delivery_line()
+            and not l._moyee_is_discount_line()
         )
         return not active_non_delivery
 
@@ -185,7 +186,7 @@ class SaleOrder(models.Model):
         )
 
     def _moyee_get_sub_lines(self):
-        """Return active, non-removed subscription product lines (excluding delivery, display, and company-hidden products)."""
+        """Return active, non-removed subscription product lines (excluding delivery, discount, display, and company-hidden products)."""
         self.ensure_one()
         hidden_product_ids = set()
         if self.company_id and hasattr(self.company_id, "moyee_hidden_product_ids"):
@@ -195,6 +196,7 @@ class SaleOrder(models.Model):
             and not l.display_type
             and l.product_id
             and not l._moyee_is_delivery_line()
+            and not l._moyee_is_discount_line()
             and (not hidden_product_ids or l.product_id.id not in hidden_product_ids)
         )
 
@@ -343,7 +345,7 @@ class SaleOrder(models.Model):
         if require_subscription and not self.is_subscription_order:
             raise AccessError(_("This record is not a subscription."))
 
-        if not check_state or is_employee:
+        if not check_state:
             return True
 
         if self.state not in ("sale", "done"):
@@ -1118,7 +1120,7 @@ class SaleOrder(models.Model):
         res = super().write(vals)
 
         if audit_snapshots:
-            is_system_user = self.env.user.id == 1 or self.env.user._is_system() if hasattr(self.env.user, "_is_system") else self.env.user.id == 1
+            is_system_user = self.env.user.id == 1
             src = "system" if is_system_user else "backend"
             state_labels = dict(self._fields["subscription_state"].selection) if "subscription_state" in self._fields else {}
             for order in self:
@@ -1716,7 +1718,7 @@ class SaleOrder(models.Model):
             ])
 
         if not weight and variants:
-            _, t_weight = self.moyee_extract_product_metadata(variants[0])
+            _v_grind, t_weight = self.moyee_extract_product_metadata(variants[0])
             weight = t_weight
 
         target_product = False

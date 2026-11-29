@@ -76,3 +76,26 @@ if (publicWidget && publicWidget.registry) {
         removePostOption();
     }
 })();
+
+// Guard against legacy inline website theme script expecting .arrow.right/.arrow.left
+(function () {
+    const ensureDummyArrows = () => {
+        if (document.body && !document.querySelector(".arrow.right") && !document.querySelector(".arrow.left")) {
+            const wrap = document.createElement("div");
+            wrap.style.display = "none";
+            wrap.setAttribute("aria-hidden", "true");
+            wrap.className = "moyee-dummy-theme-nodes";
+            wrap.innerHTML =
+                '<div class="timeline moyee-dummy-node"></div>' +
+                '<div class="arrow right moyee-dummy-node"></div>' +
+                '<div class="arrow left moyee-dummy-node"></div>';
+            document.body.appendChild(wrap);
+        }
+    };
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", ensureDummyArrows);
+    } else {
+        ensureDummyArrows();
+    }
+})();

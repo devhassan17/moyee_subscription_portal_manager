@@ -1,8 +1,9 @@
-.moyee_hide_line {
+/* Hide soft-removed subscription lines ONLY inside Order Lines (never inside Removed Lines tab) */
+.o_field_widget[name="order_line"] tr.moyee_hide_line {
     display: none !important;
 }
 
-/* Hide the x_moyee_is_removed column from the tree/list view */
+/* Hide the x_moyee_is_removed column if ever rendered in a tree/list view */
 th[data-name="x_moyee_is_removed"],
 td[name="x_moyee_is_removed"] {
     display: none !important;

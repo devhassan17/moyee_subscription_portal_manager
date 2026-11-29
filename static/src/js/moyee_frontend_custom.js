@@ -30,12 +30,12 @@
       document.body.classList.add("home-page");
     }
 
-    const scroller = document.querySelector('.timeline');
+    const scroller = document.querySelector('.timeline:not(.moyee-dummy-node)');
     if (scroller) {
       const rootStyles = getComputedStyle(document.documentElement);
       const gapVal = parseFloat(rootStyles.getPropertyValue('--gap')) || 300;
-      const rightArrow = document.querySelector('.arrow.right');
-      const leftArrow = document.querySelector('.arrow.left');
+      const rightArrow = document.querySelector('.arrow.right:not(.moyee-dummy-node)');
+      const leftArrow = document.querySelector('.arrow.left:not(.moyee-dummy-node)');
 
       if (rightArrow) {
         rightArrow.addEventListener('click', function () {

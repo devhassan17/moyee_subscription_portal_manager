@@ -1,7 +1,9 @@
 # File: moyee_subscription_portal_manager/models/moyee_subscription_change_log.py
 import logging
 import re
-from datetime import timedelta
+from datetime import datetime, time, timedelta
+
+import pytz
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError
@@ -127,6 +129,52 @@ class MoyeeSubscriptionChangeLog(models.Model):
         index=True,
         readonly=True,
     )
+    change_day = fields.Date(
+        string="Change Day",
+        compute="_compute_change_day",
+        search="_search_change_day",
+        store=False,
+    )
+
+    def _get_user_timezone(self):
+        tz_name = self.env.context.get("tz") or self.env.user.tz or "UTC"
+        try:
+            return pytz.timezone(tz_name)
+        except Exception:
+            return pytz.utc
+
+    def _compute_change_day(self):
+        user_tz = self._get_user_timezone()
+        for rec in self:
+            if rec.change_date:
+                rec.change_day = pytz.utc.localize(rec.change_date).astimezone(user_tz).date()
+            else:
+                rec.change_day = False
+
+    @api.model
+    def _search_change_day(self, operator, value):
+        if not value:
+            return [("change_date", operator, value)]
+        target_date = fields.Date.to_date(value)
+        user_tz = self._get_user_timezone()
+        start_local = user_tz.localize(datetime.combine(target_date, time.min))
+        end_local = user_tz.localize(datetime.combine(target_date + timedelta(days=1), time.min))
+        start_utc = fields.Datetime.to_string(start_local.astimezone(pytz.utc).replace(tzinfo=None))
+        end_utc = fields.Datetime.to_string(end_local.astimezone(pytz.utc).replace(tzinfo=None))
+
+        if operator == "=":
+            return [("change_date", ">=", start_utc), ("change_date", "<", end_utc)]
+        if operator == "!=":
+            return ["|", ("change_date", "<", start_utc), ("change_date", ">=", end_utc)]
+        if operator == ">=":
+            return [("change_date", ">=", start_utc)]
+        if operator == ">":
+            return [("change_date", ">=", end_utc)]
+        if operator == "<=":
+            return [("change_date", "<", end_utc)]
+        if operator == "<":
+            return [("change_date", "<", start_utc)]
+        return [("change_date", ">=", start_utc), ("change_date", "<", end_utc)]
 
     @api.model
     def log_change(
@@ -281,11 +329,12 @@ class MoyeeSubscriptionChangeLog(models.Model):
             ("change_date", ">=", cutoff - timedelta(minutes=5)),
         ])
         existing_msg_ids = set(existing_logs.filtered("mail_message_id").mapped("mail_message_id").ids)
-        # Also deduplicate against live-logged events (which don't have mail_message_id)
-        live_keys = {
-            (lg.order_id.id, lg.change_type, lg.change_date.replace(second=0, microsecond=0))
-            for lg in existing_logs if lg.change_date and not lg.mail_message_id
-        }
+        # Index existing events per order so bare Odoo field-tracking messages do not duplicate
+        # live portal/auto-guard/backend logs or Moyee chatter notes within ±90 seconds.
+        existing_by_order = {}
+        for lg in existing_logs:
+            if lg.change_date:
+                existing_by_order.setdefault(lg.order_id.id, []).append((lg.change_date, lg.change_type))
 
         messages = self.env["mail.message"].sudo().search(
             [
@@ -298,6 +347,13 @@ class MoyeeSubscriptionChangeLog(models.Model):
             limit=5000,
         )
 
+        # Process explicit Moyee notes BEFORE bare field-tracking messages so portal/auto-guard
+        # notes take precedence over accompanying empty-body tracking notifications.
+        ordered_messages = sorted(
+            messages,
+            key=lambda m: (0 if "moyee" in (m.body or "").lower() else 1, m.date or fields.Datetime.now(), m.id),
+        )
+
         root_partner = self.env.ref("base.partner_root", raise_if_not_found=False)
         root_partner_id = root_partner.id if root_partner else False
 
@@ -306,7 +362,7 @@ class MoyeeSubscriptionChangeLog(models.Model):
         partner_to_uid = {}
         vals_list = []
 
-        for msg in messages:
+        for msg in ordered_messages:
             if msg.id in existing_msg_ids:
                 continue
             order = orders_by_id.get(msg.res_id)
@@ -316,8 +372,24 @@ class MoyeeSubscriptionChangeLog(models.Model):
             if not parsed:
                 continue
             ctype, source, fname, old_v, new_v, summary, details = parsed
-            if msg.date and (order.id, ctype, msg.date.replace(second=0, microsecond=0)) in live_keys:
+
+            is_tracking_only = bool(msg.tracking_value_ids) and "moyee" not in (details or "").lower()
+            if is_tracking_only and fname in ("next_invoice_date", "recurring_next_date"):
+                equiv_types = {"date_change", "skip_delivery", "auto_guard", "pause", "resume"}
+            elif is_tracking_only and fname == "subscription_state":
+                equiv_types = {"pause", "resume", "cancel", "state_change"}
+            elif is_tracking_only and fname in ("plan_id", "recurring_plan_id"):
+                equiv_types = {"plan_change"}
+            else:
+                equiv_types = {ctype}
+
+            order_events = existing_by_order.get(order.id, [])
+            if msg.date and any(
+                ev_type in equiv_types and abs((ev_dt - msg.date).total_seconds()) <= 90
+                for ev_dt, ev_type in order_events
+            ):
                 continue
+
             uid = False
             if msg.author_id:
                 pid = msg.author_id.id
@@ -326,8 +398,9 @@ class MoyeeSubscriptionChangeLog(models.Model):
                     partner_to_uid[pid] = u.id if u else False
                 uid = partner_to_uid[pid]
             sub_state = getattr(order, "subscription_state", False) or getattr(order, "subscription_status", False) or order.state
+            ev_date = msg.date or fields.Datetime.now()
             vals_list.append({
-                "change_date": msg.date or fields.Datetime.now(),
+                "change_date": ev_date,
                 "order_id": order.id,
                 "subscription_state": str(sub_state) if sub_state else False,
                 "change_type": ctype,
@@ -340,6 +413,7 @@ class MoyeeSubscriptionChangeLog(models.Model):
                 "details": str(details) if details else False,
                 "mail_message_id": msg.id,
             })
+            existing_by_order.setdefault(order.id, []).append((ev_date, ctype))
 
         created = 0
         if vals_list:

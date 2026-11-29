@@ -46,19 +46,10 @@ class MoyeeFrontendCodeSettings(models.TransientModel):
         self._check_admin_access()
         res = super().default_get(fields_list)
 
-        allowed_ids = self.env.user.company_ids.ids
-        active_companies = self.env["res.company"].search([
-            ("id", "in", allowed_ids),
-            ("moyee_enable_frontend_scripts", "=", True),
-        ])
-        if not active_companies:
-            active_companies = self.env.company
-
-        primary_company = self.env.company if self.env.company in active_companies else active_companies[:1]
-
+        primary_company = self.env.company
         res.update(
             {
-                "company_ids": [(6, 0, active_companies.ids)],
+                "company_ids": [(6, 0, primary_company.ids)],
                 "moyee_enable_frontend_scripts": getattr(primary_company, "moyee_enable_frontend_scripts", True),
                 "moyee_frontend_header_code": primary_company.moyee_frontend_header_code or "",
                 "moyee_frontend_body_code": primary_company.moyee_frontend_body_code or "",
@@ -68,10 +59,11 @@ class MoyeeFrontendCodeSettings(models.TransientModel):
 
     @api.onchange("company_ids")
     def _onchange_company_ids(self):
-        if self.company_ids and not self.moyee_frontend_header_code and not self.moyee_frontend_body_code:
+        if len(self.company_ids) == 1:
             first_company = self.company_ids[0]
-            self.moyee_frontend_header_code = first_company.moyee_frontend_header_code or ""
-            self.moyee_frontend_body_code = first_company.moyee_frontend_body_code or ""
+            if not self.moyee_frontend_header_code and not self.moyee_frontend_body_code:
+                self.moyee_frontend_header_code = first_company.moyee_frontend_header_code or ""
+                self.moyee_frontend_body_code = first_company.moyee_frontend_body_code or ""
             self.moyee_enable_frontend_scripts = getattr(first_company, "moyee_enable_frontend_scripts", True)
 
     def action_save(self):
@@ -87,7 +79,7 @@ class MoyeeFrontendCodeSettings(models.TransientModel):
         header_code = _format_script_code(self.moyee_frontend_header_code)
         body_code = _format_script_code(self.moyee_frontend_body_code)
 
-        # Apply settings and code to all selected companies
+        # Apply settings and code ONLY to selected companies (never silently disable unselected companies)
         self.company_ids.write(
             {
                 "moyee_enable_frontend_scripts": self.moyee_enable_frontend_scripts,
@@ -95,15 +87,6 @@ class MoyeeFrontendCodeSettings(models.TransientModel):
                 "moyee_frontend_body_code": body_code or False,
             }
         )
-
-        # Only disable scripts on unselected companies within the current user's allowed companies
-        unselected_companies = self.env["res.company"].search([
-            ("id", "in", list(allowed_ids)),
-            ("id", "not in", self.company_ids.ids),
-            ("moyee_enable_frontend_scripts", "=", True),
-        ])
-        if unselected_companies:
-            unselected_companies.write({"moyee_enable_frontend_scripts": False})
 
         count = len(self.company_ids)
         return {

@@ -339,7 +339,7 @@ publicWidget.registry.MoyeeMyAccountPage = publicWidget.Widget.extend({
         var variantsStr = $form.attr("data-variants");
         if (!variantsStr) {
             var sharedEl = document.getElementById("moyee-variant-map-json");
-            variantsStr = sharedEl ? sharedEl.textContent : "";
+            variantsStr = sharedEl ? (sharedEl.getAttribute("data-variants") || sharedEl.textContent) : "";
         }
         if (!variantsStr) return;
         

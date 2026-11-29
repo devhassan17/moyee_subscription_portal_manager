@@ -459,9 +459,17 @@ class MoyeePortalHome(CustomerPortal):
                 }
                 for sub in SaleOrder.search(sub_domain):
                     shipping_changed = False
+                    new_partner_key = self._moyee_addr_key(partner)
                     for fname, addr_type in (("partner_shipping_id", "delivery"), ("partner_invoice_id", "invoice")):
                         addr = sub[fname]
-                        if not addr or addr in (partner, commercial) or self._moyee_addr_key(addr) != old_key:
+                        if not addr:
+                            continue
+                        if addr == partner or (addr == commercial and self._moyee_addr_key(commercial) == new_partner_key):
+                            # super().account() already updated partner/commercial in place
+                            if fname == "partner_shipping_id":
+                                shipping_changed = True
+                            continue
+                        if self._moyee_addr_key(addr) != old_key:
                             continue
                         if sub._moyee_partner_is_shared(addr):
                             new_addr = request.env["res.partner"].sudo().create(dict(

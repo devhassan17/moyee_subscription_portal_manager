@@ -10,16 +10,14 @@
               inherit_id="sale.sale_order_portal_content"
               name="Moyee Subscription Manage Link">
 
-        <xpath expr="//tbody[@id='sale_info_table']" position="inside">
-            <tr t-if="sale_order and sale_order.is_subscription_order">
-                <th class="ps-0 pb-0">Subscription:</th>
-                <td class="w-100 pb-0 text-wrap">
-                    <a t-att-href="('/my/subscriptions/%s/moyee/manage?access_token=%s' % (sale_order.id, sale_order.access_token)) if request.env.user._is_public() and sale_order.access_token else ('/my/home?sub_id=%s' % sale_order.id)"
-                       class="btn btn-sm btn-outline-primary">
-                        Manage Subscription
-                    </a>
-                </td>
-            </tr>
+        <xpath expr="//section[@id='details']" position="before">
+            <div t-if="sale_order and sale_order.is_subscription_order"
+                 class="mb-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                <a t-att-href="('/my/subscriptions/%s/moyee/manage?access_token=%s' % (sale_order.id, sale_order.access_token)) if request.env.user._is_public() and sale_order.access_token else ('/my/home?sub_id=%s' % sale_order.id)"
+                   class="btn btn-sm btn-outline-primary">
+                    Manage Subscription
+                </a>
+            </div>
         </xpath>
 
     </template>

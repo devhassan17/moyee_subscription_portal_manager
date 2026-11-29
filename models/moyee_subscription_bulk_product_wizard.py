@@ -410,8 +410,8 @@ class MoyeeSubscriptionBulkProductWizard(models.TransientModel):
             if not matching_lines:
                 continue
 
-            # Guard active subscriptions against becoming delivery-only (0 remaining coffee products)
-            if getattr(order, "subscription_state", False) == "3_progress":
+            # Guard active/paused subscriptions against becoming delivery-only (0 remaining coffee products)
+            if getattr(order, "subscription_state", False) in ("3_progress", "4_paused"):
                 remaining = order._moyee_get_sub_lines() - matching_lines
                 if not remaining:
                     skipped_last_product.append(order.name)

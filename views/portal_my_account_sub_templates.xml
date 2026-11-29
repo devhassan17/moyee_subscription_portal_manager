@@ -1460,8 +1460,8 @@
 
 
 
-            <!-- Shared variant map JSON (emitted once instead of duplicated per line modal) -->
-            <script type="application/json" id="moyee-variant-map-json" t-out="variant_map_json or '[]'"/>
+            <!-- Shared variant map JSON stored in a data attribute so QWeb entity-encoding is decoded safely by the browser -->
+            <div id="moyee-variant-map-json" class="d-none" t-att-data-variants="variant_map_json or '[]'"/>
 
             <!-- 6) LINE EDIT MODALS (ONE FOR EACH PRODUCT LINE) -->
             <t t-set="available_templates" t-value="available_products.mapped('product_tmpl_id') if available_products else False"/>

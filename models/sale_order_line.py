@@ -9,6 +9,11 @@ _DELIVERY_KW_RE = re.compile(
     re.IGNORECASE,
 )
 
+_DISCOUNT_KW_RE = re.compile(
+    r"\b(discount|korting|rabatt|promo\w*|coupon|voucher|reward)\b",
+    re.IGNORECASE,
+)
+
 
 class SaleOrderLine(models.Model):
     _inherit = "sale.order.line"
@@ -212,6 +217,34 @@ class SaleOrderLine(models.Model):
         # Word-boundary match: avoids false positives like "cups" -> "ups"
         pname = self.product_id.display_name or self.product_id.name or self.name or ""
         return bool(_DELIVERY_KW_RE.search(pname))
+
+    def _moyee_is_discount_line(self):
+        """Check if line is a discount, promo, coupon, or loyalty reward line."""
+        self.ensure_one()
+        if getattr(self, "reward_id", False) or getattr(self, "coupon_id", False):
+            return True
+        if (
+            float(self.price_unit or 0.0) < 0.0
+            or float(self.price_subtotal or 0.0) < 0.0
+            or float(self.price_total or 0.0) < 0.0
+        ):
+            return True
+        pname = (self.product_id.display_name if self.product_id else "") or self.name or ""
+        return bool(_DISCOUNT_KW_RE.search(pname))
+
+    @api.depends("x_moyee_is_removed")
+    def _compute_qty_to_invoice(self):
+        super()._compute_qty_to_invoice()
+        for line in self:
+            if line.x_moyee_is_removed:
+                line.qty_to_invoice = 0.0
+
+    @api.depends("x_moyee_is_removed")
+    def _compute_untaxed_amount_to_invoice(self):
+        super()._compute_untaxed_amount_to_invoice()
+        for line in self:
+            if line.x_moyee_is_removed:
+                line.untaxed_amount_to_invoice = 0.0
 
     def _moyee_block_delivery_product(self):
         """Server-side protection: never allow 'delivery' product removal."""
