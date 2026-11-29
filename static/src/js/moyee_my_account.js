@@ -428,7 +428,7 @@ publicWidget.registry.MoyeeMyAccountPage = publicWidget.Widget.extend({
             if (v.grind === grind && String(v.tmpl_id) === String(coffeeType)) {
                 var displayWeight = v.weight;
                 if (v.weight === "1kg") displayWeight = "1 kg";
-                else if (v.weight === "250g") displayWeight = "250g";
+                else if (v.weight === "250g") displayWeight = "250 g";
                 else if (v.weight === "25caps") displayWeight = "25 Capsules";
                 weightsMap[v.weight] = displayWeight;
             }

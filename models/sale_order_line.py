@@ -97,6 +97,15 @@ class SaleOrderLine(models.Model):
     x_moyee_removed_on = fields.Datetime(string="Removed On", copy=False)
     x_moyee_removed_by = fields.Many2one("res.users", string="Removed By", copy=False)
     x_moyee_remove_reason = fields.Text(string="Remove Reason", copy=False)
+    x_moyee_is_delivery = fields.Boolean(
+        string="Is Delivery Line (Moyee)",
+        compute="_compute_x_moyee_is_delivery",
+        store=False,
+    )
+
+    def _compute_x_moyee_is_delivery(self):
+        for line in self:
+            line.x_moyee_is_delivery = bool(not line.display_type and line._moyee_is_delivery_line())
 
     # -----------------------
     # Internal helpers
@@ -115,7 +124,7 @@ class SaleOrderLine(models.Model):
                 return "250 Gramm"
             elif is_nl:
                 return "250 gram"
-            return "250g"
+            return "250 g"
         elif weight_val == "25caps":
             if is_de:
                 return "25 Kapseln"

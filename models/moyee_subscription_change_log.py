@@ -135,6 +135,17 @@ class MoyeeSubscriptionChangeLog(models.Model):
         search="_search_change_day",
         store=False,
     )
+    time_range = fields.Selection(
+        selection=[
+            ("today", "Today"),
+            ("last_7d", "Last 7 Days"),
+            ("last_30d", "Last 30 Days"),
+        ],
+        string="Time Range",
+        compute="_compute_time_range",
+        search="_search_time_range",
+        store=False,
+    )
 
     def _get_user_timezone(self):
         tz_name = self.env.context.get("tz") or self.env.user.tz or "UTC"
@@ -150,6 +161,47 @@ class MoyeeSubscriptionChangeLog(models.Model):
                 rec.change_day = pytz.utc.localize(rec.change_date).astimezone(user_tz).date()
             else:
                 rec.change_day = False
+
+    def _compute_time_range(self):
+        user_tz = self._get_user_timezone()
+        today_local = pytz.utc.localize(fields.Datetime.now()).astimezone(user_tz).date()
+        for rec in self:
+            if not rec.change_date:
+                rec.time_range = False
+                continue
+            rec_day = pytz.utc.localize(rec.change_date).astimezone(user_tz).date()
+            delta = (today_local - rec_day).days
+            if delta == 0:
+                rec.time_range = "today"
+            elif 0 <= delta <= 7:
+                rec.time_range = "last_7d"
+            elif 0 <= delta <= 30:
+                rec.time_range = "last_30d"
+            else:
+                rec.time_range = False
+
+    @api.model
+    def _search_time_range(self, operator, value):
+        user_tz = self._get_user_timezone()
+        today_local = pytz.utc.localize(fields.Datetime.now()).astimezone(user_tz).date()
+        start_today = user_tz.localize(datetime.combine(today_local, time.min))
+        end_today = user_tz.localize(datetime.combine(today_local + timedelta(days=1), time.min))
+
+        if value == "today":
+            s_utc = fields.Datetime.to_string(start_today.astimezone(pytz.utc).replace(tzinfo=None))
+            e_utc = fields.Datetime.to_string(end_today.astimezone(pytz.utc).replace(tzinfo=None))
+            if operator == "!=":
+                return ["|", ("change_date", "<", s_utc), ("change_date", ">=", e_utc)]
+            return [("change_date", ">=", s_utc), ("change_date", "<", e_utc)]
+        if value == "last_7d":
+            s_local = user_tz.localize(datetime.combine(today_local - timedelta(days=7), time.min))
+            s_utc = fields.Datetime.to_string(s_local.astimezone(pytz.utc).replace(tzinfo=None))
+            return [("change_date", "<" if operator == "!=" else ">=", s_utc)]
+        if value == "last_30d":
+            s_local = user_tz.localize(datetime.combine(today_local - timedelta(days=30), time.min))
+            s_utc = fields.Datetime.to_string(s_local.astimezone(pytz.utc).replace(tzinfo=None))
+            return [("change_date", "<" if operator == "!=" else ">=", s_utc)]
+        return []
 
     @api.model
     def _search_change_day(self, operator, value):

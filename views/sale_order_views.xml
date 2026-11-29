@@ -17,12 +17,13 @@
                 <attribute name="domain">['|', ('display_type', '!=', False), ('x_moyee_is_removed', '=', False)]</attribute>
             </xpath>
 
-            <!-- Ensure x_moyee_is_removed is loaded for invisible conditions without breaking Odoo 18 list column widths -->
+            <!-- Ensure x_moyee_is_removed and x_moyee_is_delivery are loaded for invisible conditions without breaking Odoo 18 list column widths -->
             <xpath expr="//field[@name='order_line']/*[self::tree or self::list]" position="inside">
                 <field name="x_moyee_is_removed" readonly="1" column_invisible="1"/>
+                <field name="x_moyee_is_delivery" readonly="1" column_invisible="1"/>
             </xpath>
 
-            <!-- Remove button visible to ALL INTERNAL USERS -->
+            <!-- Remove button visible to ALL INTERNAL USERS (hidden on delivery lines and removed lines) -->
             <xpath expr="//field[@name='order_line']/*[self::tree or self::list]//field[@name='name']" position="after">
                 <button
                     name="action_moyee_soft_remove"
@@ -31,7 +32,7 @@
                     icon="fa-trash"
                     class="btn-link"
                     groups="base.group_user"
-                    invisible="display_type != False or x_moyee_is_removed == True or parent.is_subscription_order == False"
+                    invisible="display_type != False or x_moyee_is_removed == True or x_moyee_is_delivery == True or parent.is_subscription_order == False"
                 />
             </xpath>
 
